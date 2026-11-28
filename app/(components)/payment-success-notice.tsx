@@ -16,7 +16,7 @@ const peso = new Intl.NumberFormat("en-PH", {
   currency: "PHP",
 });
 
-const paymentMethods = ["QR payment", "Credit or debit card", "Online banking"];
+const paymentMethods = ["QR payment", "Credit or debit card", "Credit card", "Debit card", "Online banking"];
 
 export default function PaymentSuccessNotice({
   amount: amountParam,
@@ -93,7 +93,7 @@ export default function PaymentSuccessNotice({
           Payment successful
         </h1>
         <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-neutral-500">
-          This simulated receipt is not saved to the account ledger. No money was transferred and your recorded balance is unchanged.
+          This simulated payment is posted as a credit in the household ledger. No real money was transferred.
         </p>
 
         <div className="mt-8 rounded-2xl bg-neutral-50 p-5 text-left sm:p-6">

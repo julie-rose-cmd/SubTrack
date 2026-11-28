@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 
 export type HomeownerAccount = {
   name: string;
@@ -22,6 +23,21 @@ export type HomeownerTransaction = {
   createdAt: string;
   dueDate: string | null;
   period: string | null;
+  paymentStatus: "Paid" | "Partially paid" | "Unpaid" | "Posted";
+  paidAmount: number;
+  remainingAmount: number;
+  receiptNumber: string | null;
+  paymentMethod: string | null;
+  receiptDetails: {
+    receipt: string;
+    amount: number;
+    method: string;
+    assessments: string[];
+    date: string;
+    homeowner: string;
+    household: string;
+    status: string;
+  } | null;
 };
 
 type HomeownerAccountContextValue = {
@@ -41,6 +57,7 @@ const HomeownerAccountContext = createContext<HomeownerAccountContextValue>({
 });
 
 export function HomeownerAccountProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [homeowner, setHomeowner] = useState<HomeownerAccount | null>(null);
   const [monthlyAssociationFee, setMonthlyAssociationFee] = useState<number | null>(null);
   const [transactions, setTransactions] = useState<HomeownerTransaction[]>([]);
@@ -79,7 +96,7 @@ export function HomeownerAccountProvider({ children }: { children: ReactNode }) 
       active = false;
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, []);
+  }, [pathname]);
 
   return (
     <HomeownerAccountContext.Provider value={{ homeowner, monthlyAssociationFee, transactions, loading, error }}>

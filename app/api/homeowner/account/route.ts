@@ -51,7 +51,7 @@ export async function GET() {
 
     const { data: ledgerEntries, error: ledgerError } = await supabase
       .from("household_ledger_entries")
-      .select("id,entry_type,description,amount,created_at,due_date,period_key")
+      .select("id,entry_type,description,amount,created_at,due_date,period_key,receipt_number,payment_method,receipt_details")
       .eq("household_id", household.id)
       .order("created_at", { ascending: false })
       .limit(1000);
@@ -65,6 +65,28 @@ export async function GET() {
     const name = typeof metadataName === "string" && metadataName.trim()
       ? metadataName.trim()
       : household.resident_name;
+
+    const chronologicalEntries = [...(ledgerEntries ?? [])].sort(
+      (left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime(),
+    );
+    const unpaidCharges: { id: string; remaining: number }[] = [];
+    const chargePaidAmounts = new Map<string, number>();
+    for (const entry of chronologicalEntries) {
+      if (entry.entry_type === "Charge") {
+        unpaidCharges.push({ id: entry.id, remaining: Number(entry.amount) });
+        chargePaidAmounts.set(entry.id, 0);
+        continue;
+      }
+      let credit = Number(entry.amount);
+      for (const charge of unpaidCharges) {
+        if (credit <= 0) break;
+        const applied = Math.min(charge.remaining, credit);
+        charge.remaining -= applied;
+        credit -= applied;
+        chargePaidAmounts.set(charge.id, (chargePaidAmounts.get(charge.id) ?? 0) + applied);
+      }
+    }
+    const chargeBalances = new Map(unpaidCharges.map((charge) => [charge.id, charge]));
 
     return NextResponse.json({
       homeowner: {
@@ -89,6 +111,16 @@ export async function GET() {
         createdAt: entry.created_at,
         dueDate: entry.due_date,
         period: entry.period_key,
+        receiptNumber: entry.receipt_number,
+        paymentMethod: entry.payment_method,
+        receiptDetails: entry.receipt_details,
+        paymentStatus: entry.entry_type === "Charge"
+          ? (chargeBalances.get(entry.id)?.remaining ?? 0) <= 0.005
+            ? "Paid"
+            : (chargePaidAmounts.get(entry.id) ?? 0) > 0.005 ? "Partially paid" : "Unpaid"
+          : "Posted",
+        paidAmount: chargePaidAmounts.get(entry.id) ?? (entry.entry_type === "Payment" ? Number(entry.amount) : 0),
+        remainingAmount: entry.entry_type === "Charge" ? chargeBalances.get(entry.id)?.remaining ?? Number(entry.amount) : 0,
       })),
     });
   } catch (error) {

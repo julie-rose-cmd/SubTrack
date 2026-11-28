@@ -22,9 +22,10 @@ type DigitalReceiptCardProps = {
   method?: string;
   receipt?: string;
   status?: string;
+  backHref?: string;
 };
 
-const paymentMethods = ["QR payment", "Credit or debit card", "Online banking"];
+const paymentMethods = ["QR payment", "Credit or debit card", "Credit card", "Debit card", "Online banking"];
 
 export default function DigitalReceiptCard({
   amount: amountParam,
@@ -35,6 +36,7 @@ export default function DigitalReceiptCard({
   method: methodParam,
   receipt: receiptParam,
   status: statusParam,
+  backHref = "/homeowner/payment-checkout",
 }: DigitalReceiptCardProps) {
   const amountValue = Number(amountParam);
   const amount =
@@ -96,7 +98,7 @@ export default function DigitalReceiptCard({
         <div className="print-hidden mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
             className="inline-flex items-center gap-2 text-xs font-medium text-neutral-600 transition hover:text-neutral-950"
-            href="/homeowner/payment-checkout"
+            href={backHref}
           >
             <ArrowLeft size={14} />
             Back to checkout

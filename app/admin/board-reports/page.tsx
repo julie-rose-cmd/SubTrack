@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Download, RefreshCw } from "lucide-react";
 
@@ -22,10 +23,11 @@ type Summary = {
   parkingTotal: number;
   parkingAssigned: number;
   parkingAvailable: number;
+  recentPayments: { id: string; unit: string; residentName: string; description: string; amount: number; createdAt: string; period: string | null; receiptNumber: string | null }[];
 };
 
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
-const emptySummary: Summary = { households: [], totalHouseholds: 0, outstandingBalance: 0, monthlyAssociationFee: 50, expectedMonthlyAssessments: 0, parkingTotal: 0, parkingAssigned: 0, parkingAvailable: 0 };
+const emptySummary: Summary = { households: [], totalHouseholds: 0, outstandingBalance: 0, monthlyAssociationFee: 50, expectedMonthlyAssessments: 0, parkingTotal: 0, parkingAssigned: 0, parkingAvailable: 0, recentPayments: [] };
 
 export default function BoardReportsPage() {
   const router = useRouter();
@@ -92,9 +94,13 @@ export default function BoardReportsPage() {
               <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Available</p><p className="mt-2 text-2xl font-semibold">{isLoading || error ? "—" : summary.parkingAvailable}</p></div>
             </div>
           </div>
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-            <h2 className="font-semibold text-amber-950">Payment history unavailable</h2>
-            <p className="mt-2 text-sm leading-relaxed text-amber-900">There is no persisted payment ledger in the database yet, so this report does not show invented collection totals or payment transactions. The expected assessment total is a projection based on the household count and shared fee.</p>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="font-semibold">Payment history</h2>
+            <p className="mt-1 text-sm text-slate-500">Recent payments posted to household ledgers.</p>
+            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Household / resident</th><th className="px-4 py-3">Transaction</th><th className="px-4 py-3">Receipt</th><th className="px-4 py-3 text-right">Amount</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">{summary.recentPayments.map((payment) => <tr key={payment.id}><td className="px-4 py-3 text-xs">{new Intl.DateTimeFormat("en-PH", { dateStyle: "medium" }).format(new Date(payment.createdAt))}</td><td className="px-4 py-3">{payment.unit} · {payment.residentName}</td><td className="px-4 py-3 text-xs">{payment.description}</td><td className="px-4 py-3 text-xs">{payment.receiptNumber ? <Link href={`/receipts/${payment.id}?source=admin`} className="font-medium text-orange-700 underline">{payment.receiptNumber} · View</Link> : "—"}</td><td className="px-4 py-3 text-right font-medium tabular-nums">{peso.format(payment.amount)}</td></tr>)}{!isLoading && !error && summary.recentPayments.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-500">No payments have been posted yet.</td></tr>}</tbody>
+            </table></div>
           </div>
         </section>
 

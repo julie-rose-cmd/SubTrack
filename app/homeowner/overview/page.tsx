@@ -41,7 +41,7 @@ function ParkingBadge({ assigned }: { assigned: boolean }) {
 }
 
 export default function HomeownerOverviewPage() {
-  const { homeowner, monthlyAssociationFee, transactions, loading, error } = useHomeownerAccount();
+  const { homeowner, transactions, loading, error } = useHomeownerAccount();
   const homeownerName = homeowner?.name ?? (loading ? "Loading…" : "Homeowner");
   const householdInfo = {
     unit: homeowner?.unit ?? "—",
@@ -157,14 +157,14 @@ export default function HomeownerOverviewPage() {
 
               {/* Payment action */}
               <div className="mt-5 border-t border-neutral-200 pt-4">
-                {monthlyAssociationFee !== null && monthlyAssociationFee > 0 ? (
-                  <Link href="/homeowner/payment-checkout?assessments=hoa-dues" className={primaryButton}>
+                {outstanding !== null && outstanding > 0 ? (
+                  <Link href="/homeowner/payment-checkout" className={primaryButton}>
                     <ArrowRight size={16} aria-hidden="true" />
-                    Review monthly assessment
+                    Review outstanding bills
                   </Link>
                 ) : (
                   <p className="text-sm font-medium text-neutral-500">
-                    {monthlyAssociationFee === null ? loading ? "Loading the shared assessment fee…" : "Monthly assessment fee unavailable." : "No monthly assessment is currently configured."}
+                    {outstanding === null ? loading ? "Loading your balance…" : "Your account balance is unavailable." : "There are no outstanding bills to pay."}
                   </p>
                 )}
               </div>
@@ -193,7 +193,7 @@ export default function HomeownerOverviewPage() {
                 aria-label="Recent account activity table"
                 className="mt-4 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-orange-500"
               >
-                <table className="w-full min-w-[420px] border-collapse text-left text-sm">
+                <table className="w-full min-w-[600px] border-collapse text-left text-sm">
                   <thead className="bg-neutral-100 text-xs text-neutral-700">
                     <tr>
                       <th
@@ -206,6 +206,10 @@ export default function HomeownerOverviewPage() {
                       <th scope="col" className="px-3 py-3 font-semibold">
                         Description
                       </th>
+
+                      <th scope="col" className="px-3 py-3 font-semibold">Status</th>
+
+                      <th scope="col" className="px-3 py-3 font-semibold">Receipt</th>
 
                       <th
                         scope="col"
@@ -220,7 +224,7 @@ export default function HomeownerOverviewPage() {
                     {transactions.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={3}
+                          colSpan={5}
                           className="px-3 py-8 text-center text-sm text-neutral-500"
                         >
                           No recent account activity.
@@ -240,6 +244,10 @@ export default function HomeownerOverviewPage() {
                             {entry.description}
                           </td>
 
+                          <td className="px-3 py-4 text-xs">{entry.paymentStatus}</td>
+
+                          <td className="px-3 py-4 text-xs">{entry.receiptNumber ? <Link href={`/receipts/${entry.id}`} className="font-medium text-orange-700 underline">{entry.receiptNumber}</Link> : "—"}</td>
+
                           <td className="whitespace-nowrap px-3 py-4 text-right text-xs font-medium tabular-nums">
                             {entry.entryType === "Payment" ? `−${peso.format(entry.amount)}` : peso.format(entry.amount)}
                           </td>
@@ -251,7 +259,7 @@ export default function HomeownerOverviewPage() {
               </div>
 
               <p className="mt-4 text-xs leading-relaxed text-neutral-500">
-                No payment transactions have been recorded in the account ledger yet.
+                {transactions.some((entry) => entry.entryType === "Payment") ? "Payments and charges posted to your account ledger appear here." : "No payment transactions have been recorded in the account ledger yet."}
               </p>
             </section>
 

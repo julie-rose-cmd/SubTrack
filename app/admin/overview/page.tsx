@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CarFront, House, RefreshCw, Wallet } from "lucide-react";
 
@@ -25,13 +26,14 @@ type Summary = {
   parkingTotal: number;
   parkingAssigned: number;
   parkingAvailable: number;
+  recentPayments: { id: string; unit: string; residentName: string; description: string; amount: number; createdAt: string; period: string | null; receiptNumber: string | null }[];
 };
 
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 const emptySummary: Summary = {
   households: [], totalHouseholds: 0, outstandingBalance: 0,
   monthlyAssociationFee: 50, expectedMonthlyAssessments: 0,
-  parkingTotal: 0, parkingAssigned: 0, parkingAvailable: 0,
+  parkingTotal: 0, parkingAssigned: 0, parkingAvailable: 0, recentPayments: [],
 };
 
 export default function AdministratorDashboard() {
@@ -110,8 +112,12 @@ export default function AdministratorDashboard() {
           <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Expected monthly association assessments: {isLoading || error ? "—" : peso.format(summary.expectedMonthlyAssessments)}. This is a projection, not collected payment.</div>
         </section>
 
-        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          Payment collections and payment history are not included here because the app has no persisted payment ledger yet. Simulated checkout activity is not counted as collected money.
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Recent payment transactions</h2><p className="mt-1 text-xs text-slate-500">Payments confirmed in simulated checkout and posted to the household ledger.</p></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Date</th><th className="px-5 py-3">Household</th><th className="px-5 py-3">Resident</th><th className="px-5 py-3">Transaction</th><th className="px-5 py-3">Receipt</th><th className="px-5 py-3 text-right">Amount</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">{summary.recentPayments.map((payment) => <tr key={payment.id}><td className="px-5 py-4 text-xs">{new Intl.DateTimeFormat("en-PH", { dateStyle: "medium" }).format(new Date(payment.createdAt))}</td><td className="px-5 py-4">{payment.unit}</td><td className="px-5 py-4">{payment.residentName}</td><td className="px-5 py-4 text-xs">{payment.description}</td><td className="px-5 py-4 text-xs">{payment.receiptNumber ? <Link href={`/receipts/${payment.id}?source=admin`} className="font-medium text-orange-700 underline">{payment.receiptNumber} · View</Link> : "—"}</td><td className="px-5 py-4 text-right font-medium tabular-nums">{peso.format(payment.amount)}</td></tr>)}{!isLoading && !error && summary.recentPayments.length === 0 && <tr><td colSpan={6} className="px-5 py-10 text-center text-slate-500">No payments have been posted yet.</td></tr>}</tbody>
+          </table></div>
         </section>
       </div>
     </main>

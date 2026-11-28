@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useHomeownerAccount } from "../homeowner/components/homeowner-account-provider";
 import {
-  ArrowLeft, ArrowRight, Banknote, Check, CheckCircle2, Clock3, CreditCard,
+  ArrowLeft, ArrowRight, Banknote, Check, CheckCircle2, CreditCard,
   LockKeyhole, QrCode,
 } from "lucide-react";
 
@@ -50,148 +50,34 @@ const peso = new Intl.NumberFormat("en-PH", {
   currency: "PHP",
 });
 
-function DemoQrCode() {
-  const size = 21;
-  const finders = [
-    [0, 0],
-    [0, 14],
-    [14, 0],
-  ];
-
-  function isFinderCell(row: number, column: number) {
-    for (const [top, left] of finders) {
-      if (row < top || row >= top + 7 || column < left || column >= left + 7) {
-        continue;
-      }
-
-      const localRow = row - top;
-      const localColumn = column - left;
-      return (
-        localRow === 0 ||
-        localRow === 6 ||
-        localColumn === 0 ||
-        localColumn === 6 ||
-        (localRow >= 2 &&
-          localRow <= 4 &&
-          localColumn >= 2 &&
-          localColumn <= 4)
-      );
-    }
-
-    return null;
-  }
-
-  return (
-    <svg
-      aria-label="Decorative demonstration QR code; it cannot be used to make a payment"
-      className="h-40 w-40 rounded-xl bg-white p-2"
-      role="img"
-      viewBox={`-1 -1 ${size + 2} ${size + 2}`}
-    >
-      {Array.from({ length: size }, (_, row) =>
-        Array.from({ length: size }, (_, column) => {
-          const finder = isFinderCell(row, column);
-          const isDark =
-            finder === null
-              ? (row * 11 + column * 7 + row * column * 3) % 7 < 3
-              : finder;
-
-          return isDark ? (
-            <rect
-              key={`${row}-${column}`}
-              fill="#20201f"
-              height="1"
-              width="1"
-              x={column}
-              y={row}
-            />
-          ) : null;
-        }),
-      )}
-    </svg>
-  );
-}
-
 function getUnpaidLedgerCharges(transactions: ReturnType<typeof useHomeownerAccount>["transactions"]): Assessment[] {
-  const entries = [...transactions].sort(
-    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
-  );
-  const charges: { transaction: (typeof entries)[number]; remaining: number }[] = [];
-
-  for (const transaction of entries) {
-    if (transaction.entryType === "Charge") {
-      charges.push({ transaction, remaining: transaction.amount });
-      continue;
-    }
-
-    let credit = transaction.amount;
-    for (const charge of charges) {
-      if (credit <= 0) break;
-      const applied = Math.min(charge.remaining, credit);
-      charge.remaining -= applied;
-      credit -= applied;
-    }
-  }
-
-  return charges
-    .filter(({ remaining }) => remaining > 0.005)
-    .map(({ transaction, remaining }) => ({
+  return transactions
+    .filter((transaction) => transaction.entryType === "Charge" && transaction.remainingAmount > 0.005)
+    .map((transaction) => ({
       id: `ledger-${transaction.id}`,
       name: transaction.description,
-      amount: remaining,
+      amount: transaction.remainingAmount,
       detail: [transaction.period, transaction.dueDate ? `Due ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${transaction.dueDate}T00:00:00Z`))}` : ""].filter(Boolean).join(" · ") || "Posted household charge",
-      ledgerStatus: "Posted",
+      ledgerStatus: transaction.paymentStatus,
     }));
 }
 
-export default function PaymentCheckoutCard({
-  selectedAssessmentIds,
-  parkingRequestId,
-}: {
+export default function PaymentCheckoutCard({ selectedAssessmentIds }: {
   selectedAssessmentIds?: string[];
-  parkingRequestId?: string;
 }) {
   const router = useRouter();
-  const { homeowner, monthlyAssociationFee, transactions, loading: isLoadingAccount, error: accountError } = useHomeownerAccount();
-  const [parkingAssessment, setParkingAssessment] = useState<Assessment | null>(null);
-  const [parkingError, setParkingError] = useState("");
-  useEffect(() => {
-    if (!parkingRequestId) return;
-    let active = true;
-    fetch("/api/homeowner/parking", { cache: "no-store" }).then(async (response) => {
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error ?? "Could not load the parking request.");
-      const request = (result.requests ?? []).find((item: { id: string }) => item.id === parkingRequestId);
-      if (!request || request.status !== "Approved") throw new Error("This parking request must be approved before checkout.");
-      return {
-        id: `parking-${request.id}`,
-        name: `Parking · ${request.quantity} space${request.quantity === 1 ? "" : "s"} (monthly)`,
-        amount: Number(request.total_monthly),
-        detail: `${peso.format(Number(request.monthly_rate))} per space × ${request.quantity}. Demonstration checkout only.`,
-      } as Assessment;
-    }).then((assessment) => {
-      if (active) setParkingAssessment(assessment);
-    }).catch((cause: unknown) => {
-      if (active) setParkingError(cause instanceof Error ? cause.message : "Could not load the parking request.");
-    });
-    return () => { active = false; };
-  }, [parkingRequestId]);
+  const { homeowner, transactions, loading: isLoadingAccount, error: accountError } = useHomeownerAccount();
   const ledgerAssessments = getUnpaidLedgerCharges(transactions);
-  const hasCurrentMonthAssociationCharge = transactions.some((transaction) =>
-    transaction.entryType === "Charge"
-    && transaction.description.toLowerCase().includes("association")
-    && transaction.period === new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit" }).format(new Date()),
-  );
+  const unallocatedBalance = Math.max(0, Number(homeowner?.balance ?? 0) - ledgerAssessments.reduce((sum, item) => sum + item.amount, 0));
   const assessments: Assessment[] = [
     ...ledgerAssessments,
-    ...(!hasCurrentMonthAssociationCharge && monthlyAssociationFee !== null ? [{
-      id: "hoa-dues",
-      name: "Monthly association fee",
-      amount: monthlyAssociationFee,
-      detail: "Shared fee set by the administrator; not yet posted to your ledger",
-      ledgerStatus: "Not posted",
+    ...(unallocatedBalance > 0.005 ? [{
+      id: "unallocated-balance",
+      name: "Other outstanding household balance",
+      amount: unallocatedBalance,
+      detail: "Recorded balance not linked to a detailed charge in the ledger",
+      ledgerStatus: "Unpaid",
     }] : []),
-    ...(parkingAssessment ? [{ ...parkingAssessment, ledgerStatus: "Approved request" }] : []),
   ];
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     selectedAssessmentIds === undefined
@@ -201,6 +87,13 @@ export default function PaymentCheckoutCard({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("qr");
   const [hasReviewed, setHasReviewed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const availableAssessmentIds = assessments.map((assessment) => assessment.id).join("\n");
+
+  useEffect(() => {
+    if (selectedAssessmentIds !== undefined || isLoadingAccount) return;
+    setSelectedIds(availableAssessmentIds ? availableAssessmentIds.split("\n") : []);
+  }, [availableAssessmentIds, isLoadingAccount, selectedAssessmentIds]);
 
   const selectedAssessments = useMemo(
     () => assessments.filter((assessment) => selectedIds.includes(assessment.id)),
@@ -222,10 +115,52 @@ export default function PaymentCheckoutCard({
     setHasReviewed(false);
   }
 
-  function confirmPayment() {
+  async function confirmPayment() {
     if (!canSubmit) return;
 
     setIsSubmitting(true);
+    setCheckoutError("");
+    if (paymentMethod === "qr") {
+      try {
+        const response = await fetch("/api/homeowner/simulated-payments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: total, assessmentNames: selectedAssessments.map((assessment) => assessment.name) }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error ?? "Could not prepare the phone payment.");
+        if (paymentMethod === "qr") {
+          const qrParams = new URLSearchParams({ token: result.token, url: result.paymentUrl });
+          router.push(`/homeowner/payment-qr?${qrParams.toString()}`);
+          return;
+        }
+
+        const method = paymentMethods.find((item) => item.id === paymentMethod)?.label ?? "Credit or debit card";
+        const confirmResponse = await fetch(`/api/homeowner/simulated-payments/${result.token}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ method }),
+        });
+        const payment = await confirmResponse.json().catch(() => ({}));
+        if (!confirmResponse.ok) throw new Error(payment.error ?? "Could not post the simulated payment.");
+        const query = new URLSearchParams({
+          amount: Number(payment.amount).toFixed(2),
+          method: payment.method,
+          receipt: payment.receipt,
+          assessments: payment.assessmentNames.join(", "),
+          date: payment.completedAt,
+          homeowner: homeowner?.name ?? "Homeowner",
+          household: homeowner?.unit ?? "",
+          status: "Completed · Simulation",
+        });
+        router.push(`/homeowner/payment-success?${query.toString()}`);
+      } catch (cause: unknown) {
+        setCheckoutError(cause instanceof Error ? cause.message : "Could not prepare the phone payment.");
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     const receipt = `ST-${Date.now().toString().slice(-8).padStart(8, "0")}`;
     const transactionDate = new Date().toISOString();
     const query = new URLSearchParams({
@@ -263,7 +198,7 @@ export default function PaymentCheckoutCard({
         </header>
 
         <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8 sm:py-10">
-          {(accountError || parkingError) && <p role="alert" className="mb-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{accountError || parkingError}</p>}
+          {accountError && <p role="alert" className="mb-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{accountError}</p>}
           <Link
             className="mb-6 inline-flex items-center gap-2 text-xs font-medium text-neutral-500 transition hover:text-neutral-900"
             href="/homeowner/statement-of-account"
@@ -342,7 +277,7 @@ export default function PaymentCheckoutCard({
                         </span>
                         <span className="hidden text-xs text-neutral-600 sm:block">{assessment.ledgerStatus}</span>
                         <span className="text-right text-xs font-medium">
-                          {assessment.id === "hoa-dues" && monthlyAssociationFee === null ? "—" : peso.format(assessment.amount)}
+                          {peso.format(assessment.amount)}
                         </span>
                       </label>
                     );
@@ -352,7 +287,7 @@ export default function PaymentCheckoutCard({
                   <span className="text-neutral-500">Selected amount</span>
                   <span className="font-semibold">{peso.format(total)}</span>
                 </div>
-                <p className="mt-3 text-[11px] leading-relaxed text-neutral-500">This amount is a simulated assessment review. It does not post a charge or payment to Supabase.</p>
+                <p className="mt-3 text-[11px] leading-relaxed text-neutral-500">Confirming posts a simulated payment credit to your household ledger. No real money is transferred.</p>
               </section>
 
               <section className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm sm:p-6">
@@ -398,18 +333,11 @@ export default function PaymentCheckoutCard({
 
                 <div className="mt-4 rounded-xl border border-dashed border-neutral-200 bg-neutral-50/70 p-4">
                   {paymentMethod === "qr" ? (
-                    <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
-                      <DemoQrCode />
+                    <div className="flex items-start gap-3">
+                      <QrCode className="mt-0.5 text-neutral-500" size={18} />
                       <div>
-                        <p className="text-xs font-semibold">Demonstration QR code</p>
-                        <p className="mt-1 max-w-xs text-[11px] leading-relaxed text-neutral-500">
-                          This decorative code is not scannable and will not initiate a
-                          payment. Confirm below to complete the simulation.
-                        </p>
-                        <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[10px] font-medium text-neutral-600">
-                          <Clock3 size={12} />
-                          Ready for demonstration
-                        </span>
+                        <p className="text-xs font-semibold">Phone QR confirmation</p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">After you confirm this simulated payment, the next page will show a scannable QR. Choose credit or debit on your phone to finish and open the receipt.</p>
                       </div>
                     </div>
                   ) : (
@@ -489,14 +417,10 @@ export default function PaymentCheckoutCard({
               </div>
 
               <label className="mt-5 flex cursor-pointer items-start gap-2.5 text-[11px] leading-relaxed text-neutral-600">
-                <input
-                  checked={hasReviewed}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
-                  onChange={(event) => setHasReviewed(event.target.checked)}
-                  type="checkbox"
-                />
+                <input checked={hasReviewed} className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500" onChange={(event) => setHasReviewed(event.target.checked)} type="checkbox" />
                 I have reviewed the selected assessments and payment amount.
               </label>
+              {checkoutError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{checkoutError}</p>}
 
               <button
                 className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-3 text-xs font-semibold text-neutral-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
