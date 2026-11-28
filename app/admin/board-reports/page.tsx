@@ -1,158 +1,111 @@
 "use client";
 
-import {
-  ArrowDownRight, ArrowUpRight, CarFront, CircleDollarSign, Clock3, CreditCard,
-  Download, FileBarChart2, MapPin, ReceiptText,
-} from "lucide-react";
-import { CollectionsChart } from "../../(components)/collections-chart";
-import { ParkingUtilization } from "../../(components)/parking-utilization";
-import { PaymentTransactions } from "../../(components)/payment-transactions";
-import { ReportSummaryCard } from "../../(components)/report-summary-card";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Download, RefreshCw } from "lucide-react";
+
+type Household = {
+  id: string;
+  unit: string;
+  building: string;
+  resident_name: string;
+  balance: number | string;
+  status: string;
+};
+
+type Summary = {
+  households: Household[];
+  totalHouseholds: number;
+  outstandingBalance: number;
+  monthlyAssociationFee: number;
+  expectedMonthlyAssessments: number;
+  parkingTotal: number;
+  parkingAssigned: number;
+  parkingAvailable: number;
+};
+
+const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
+const emptySummary: Summary = { households: [], totalHouseholds: 0, outstandingBalance: 0, monthlyAssociationFee: 50, expectedMonthlyAssessments: 0, parkingTotal: 0, parkingAssigned: 0, parkingAvailable: 0 };
 
 export default function BoardReportsPage() {
-  return (
-    <main className="min-h-screen bg-[#f6f6f6] text-slate-900">
-    
+  const router = useRouter();
+  const [summary, setSummary] = useState(emptySummary);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
 
-      <div className="min-w-0 flex-1">
-        <header className="flex h-20 items-center justify-between border-b border-white/10 bg-[#2c2c2c] px-5 text-white sm:px-8 lg:px-10">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f28c00] text-white lg:hidden">
-              <FileBarChart2 size={20} />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-400">Administrator / Reports</p>
-              <p className="mt-0.5 text-sm font-semibold text-white">Board reports</p>
-            </div>
+  const loadSummary = useCallback(async () => {
+    setError("");
+    setIsLoading(true);
+    try {
+      const response = await fetch("/api/admin/summary", { cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        router.replace("/");
+        return;
+      }
+      if (!response.ok) throw new Error(result.error ?? "Could not load the report data.");
+      setSummary(result as Summary);
+    } catch (cause) {
+      setSummary(emptySummary);
+      setError(cause instanceof Error ? cause.message : "Could not load the report data.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => { void loadSummary(); }, [loadSummary]);
+
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:px-9">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <button type="button" onClick={() => router.push("/admin/overview")} className="mb-4 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900"><ArrowLeft size={15} /> Overview</button>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-700">Administrator / Reports</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Community financial summary</h1>
+            <p className="mt-2 text-sm text-slate-500">Report figures reflect saved household records and the shared assessment setting.</p>
           </div>
-          <div className="flex items-center gap-2 text-sm text-slate-500 sm:gap-3">
-            <span className="hidden items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-slate-300 sm:flex">
-              <Clock3 size={15} />
-              Reporting period: Nov 2025
-            </span>
-            <button
-              type="button"
-              className="flex items-center gap-2 rounded-lg bg-[#f28c00] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#db7e00] sm:px-4 sm:text-sm"
-              onClick={() => window.print()}
-            >
-              <Download size={15} />
-              <span className="hidden sm:inline">Export report</span>
-              <span className="sm:hidden">Export</span>
-            </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void loadSummary()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold"><RefreshCw size={15} /> Refresh</button>
+            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white"><Download size={15} /> Export / print</button>
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1500px] px-5 py-8 sm:px-8 lg:px-10">
-          <section className="mb-7 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-[#d97700]">November 2025 · Board overview</p>
-              <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Community at a glance</h1>
-              <p className="mt-2 text-sm text-slate-500">Financial health and day-to-day operations for your association.</p>
+        {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error} No sample financial figures are shown.</p>}
+
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            ["Households", isLoading || error ? "—" : String(summary.totalHouseholds)],
+            ["Shared monthly assessment", isLoading || error ? "—" : peso.format(summary.monthlyAssociationFee)],
+            ["Expected monthly assessments", isLoading || error ? "—" : peso.format(summary.expectedMonthlyAssessments)],
+            ["Recorded outstanding balances", isLoading || error ? "—" : peso.format(summary.outstandingBalance)],
+          ].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">{label}</p><p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p></div>)}
+        </section>
+
+        <section className="grid gap-5 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="font-semibold">Parking capacity</h2>
+            <p className="mt-1 text-sm text-slate-500">Spaces entered in the database inventory.</p>
+            <div className="mt-5 grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Total</p><p className="mt-2 text-2xl font-semibold">{isLoading || error ? "—" : summary.parkingTotal}</p></div>
+              <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Assigned</p><p className="mt-2 text-2xl font-semibold">{isLoading || error ? "—" : summary.parkingAssigned}</p></div>
+              <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Available</p><p className="mt-2 text-2xl font-semibold">{isLoading || error ? "—" : summary.parkingAvailable}</p></div>
             </div>
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
-              <span className="h-2 w-2 rounded-full bg-[#f28c00]" />
-              Data updated today, 9:41 AM
-            </div>
-          </section>
-
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Key performance indicators">
-            <ReportSummaryCard
-              label="Total collections"
-              value="₱842,650"
-              detail={<ArrowUpRight size={14} className="inline" />}
-              detailLabel="8.4% vs last month"
-              icon={CircleDollarSign}
-              tone="orange"
-            />
-            <ReportSummaryCard
-              label="Outstanding dues"
-              value="₱126,400"
-              detail={<ArrowDownRight size={14} className="inline" />}
-              detailLabel="5.2% vs last month"
-              icon={ReceiptText}
-              tone="orange"
-            />
-            <ReportSummaryCard
-              label="Payment transactions"
-              value="248"
-              detail={<ArrowUpRight size={14} className="inline" />}
-              detailLabel="18 this week"
-              icon={CreditCard}
-              tone="orange"
-            />
-            <ReportSummaryCard
-              label="Parking utilization"
-              value="76%"
-              detail={<MapPin size={14} className="inline" />}
-              detailLabel="38 of 50 slots reserved / paid"
-              icon={CarFront}
-              tone="orange"
-            />
-          </section>
-
-          <section className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,.85fr)]">
-            <CollectionsChart />
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/40 sm:p-6">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">Parking allocation</h2>
-                  <p className="mt-1 text-sm text-slate-500">Slot reservation &amp; payment status</p>
-                </div>
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-orange-700">
-                  <CarFront size={19} />
-                </span>
-              </div>
-              <div className="mt-6 flex items-center gap-5">
-                <div
-                  className="relative flex h-36 w-36 shrink-0 items-center justify-center rounded-full"
-                  style={{ background: "conic-gradient(#f28c00 0% 76%, #e5e7eb 76% 100%)" }}
-                  role="img"
-                  aria-label="38 of 50 parking slots are reserved or paid"
-                >
-                  <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white">
-                    <span className="text-2xl font-semibold text-slate-900">76%</span>
-                    <span className="text-[11px] text-slate-400">reserved</span>
-                  </div>
-                </div>
-                <div className="min-w-0 flex-1 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-xs text-slate-500">
-                      <span className="h-2 w-2 rounded-full bg-[#f28c00]" /> Reserved / Paid
-                    </span>
-                    <span className="text-sm font-semibold text-slate-800">38 spaces</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-xs text-slate-500">
-                      <span className="h-2 w-2 rounded-full bg-slate-200" /> Unallocated
-                    </span>
-                    <span className="text-sm font-semibold text-slate-800">12 slots</span>
-                  </div>
-                  <div className="border-t border-slate-100 pt-3">
-                    <p className="text-xs text-slate-400">Reservation status</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-800">Paid active: 35 <span className="font-normal text-slate-400">· Pending renewal: 3</span></p>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </section>
-
-          <div className="mt-6">
-            <PaymentTransactions />
           </div>
-          <div className="mt-6">
-            <ParkingUtilization />
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+            <h2 className="font-semibold text-amber-950">Payment history unavailable</h2>
+            <p className="mt-2 text-sm leading-relaxed text-amber-900">There is no persisted payment ledger in the database yet, so this report does not show invented collection totals or payment transactions. The expected assessment total is a projection based on the household count and shared fee.</p>
           </div>
+        </section>
 
-          <footer className="flex flex-wrap items-center justify-between gap-2 py-6 text-xs text-slate-400">
-            <span>SubTrack · Board reports</span>
-            <span>Figures shown are illustrative HOA reporting data.</span>
-          </footer>
-        </div>
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Household balances</h2><p className="mt-1 text-xs text-slate-500">Saved account balances from Supabase.</p></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Resident</th><th className="px-5 py-3">Street</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Balance</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">{summary.households.map((household) => <tr key={household.id}><td className="px-5 py-4 font-medium">{household.unit}</td><td className="px-5 py-4">{household.resident_name}</td><td className="px-5 py-4">{household.building}</td><td className="px-5 py-4">{household.status}</td><td className="px-5 py-4 text-right tabular-nums">{peso.format(Number(household.balance))}</td></tr>)}{!isLoading && !error && summary.households.length === 0 && <tr><td colSpan={5} className="px-5 py-10 text-center text-slate-500">No household records are available.</td></tr>}</tbody>
+          </table></div>
+        </section>
       </div>
     </main>
   );
 }
-
-
-
-

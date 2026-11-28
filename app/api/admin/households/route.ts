@@ -48,7 +48,7 @@ export async function POST(request: Request) {
 
   let body: {
     unit?: unknown;
-    building?: unknown;
+    streetId?: unknown;
     resident?: unknown;
     email?: unknown;
     password?: unknown;
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   }
 
   const unit = typeof body.unit === "string" ? body.unit.trim().toUpperCase() : "";
-  const building = typeof body.building === "string" ? body.building.trim() : "";
+  const streetId = typeof body.streetId === "string" ? body.streetId : "";
   const resident = typeof body.resident === "string" ? body.resident.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
@@ -70,15 +70,45 @@ export async function POST(request: Request) {
   if (!/^[A-Z]{1,2}-\d{2,4}$/.test(unit)) {
     return NextResponse.json({ error: "Enter a valid unit number." }, { status: 400 });
   }
-  if (!building || !resident || !/^\S+@\S+\.\S+$/.test(email) || password.length < 6) {
+  if (!streetId || !resident || !/^\S+@\S+\.\S+$/.test(email) || password.length < 6) {
     return NextResponse.json({ error: "Complete all required fields with valid values." }, { status: 400 });
-  }
-  if (slot && !/^P-\d{2,4}$/.test(slot)) {
-    return NextResponse.json({ error: "Enter a parking slot such as P-07, or leave it blank." }, { status: 400 });
   }
 
   try {
     const supabase = createSupabaseAdminClient();
+    const { data: street, error: streetError } = await supabase
+      .from("community_streets")
+      .select("id, name")
+      .eq("id", streetId)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (streetError) {
+      console.error("Household street lookup failed:", streetError);
+      return NextResponse.json({ error: "Street options are unavailable. Apply the community locations migration." }, { status: 500 });
+    }
+    if (!street) {
+      return NextResponse.json({ error: "Choose a valid street from the list." }, { status: 400 });
+    }
+
+    if (slot) {
+      const { data: availableSlot, error: slotError } = await supabase
+        .from("parking_slots")
+        .select("slot_code")
+        .eq("slot_code", slot)
+        .eq("is_active", true)
+        .is("household_id", null)
+        .maybeSingle();
+
+      if (slotError) {
+        console.error("Parking availability lookup failed:", slotError);
+        return NextResponse.json({ error: "Parking options are unavailable. Apply the community locations migration." }, { status: 500 });
+      }
+      if (!availableSlot) {
+        return NextResponse.json({ error: "That parking slot is already assigned or unavailable. Refresh the options and choose another." }, { status: 409 });
+      }
+    }
+
     const { data: matchingHousehold, error: lookupError } = await supabase
       .from("households")
       .select("id")
@@ -100,7 +130,7 @@ export async function POST(request: Request) {
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name: resident, household_unit: unit },
+      user_metadata: { name: resident, full_name: resident, household_unit: unit },
       app_metadata: { role: "homeowner" },
     });
 
@@ -119,12 +149,12 @@ export async function POST(request: Request) {
       .insert({
         user_id: createdUser.user.id,
         unit,
-        building,
+        building: street.name,
         resident_name: resident,
         email,
         balance: 0,
         status: "Current",
-        parking_slot: slot || null,
+        parking_slot: null,
         created_by: authorization.user.id,
       })
       .select("id, unit, building, resident_name, email, balance, status, parking_slot, created_at")
@@ -138,6 +168,25 @@ export async function POST(request: Request) {
         { error: duplicate ? "A household already uses this unit or email." : getHouseholdDatabaseError(insertError?.code, insertError?.message ?? "") },
         { status: duplicate ? 409 : 500 },
       );
+    }
+
+    if (slot) {
+      const { error: assignmentError } = await supabase.rpc("assign_parking_slot", {
+        p_slot_code: slot,
+        p_household_id: household.id,
+        p_actor_id: authorization.user.id,
+      });
+      if (assignmentError) {
+        console.error("Initial parking assignment failed:", assignmentError);
+        await supabase.from("households").delete().eq("id", household.id);
+        await supabase.auth.admin.deleteUser(createdUser.user.id);
+        const unavailable = assignmentError.message.toLowerCase().includes("unavailable");
+        return NextResponse.json(
+          { error: unavailable ? "That parking slot was just assigned. Choose another slot." : "Could not assign the parking slot. The household was not created." },
+          { status: unavailable ? 409 : 500 },
+        );
+      }
+      household.parking_slot = slot;
     }
 
     return NextResponse.json({ household }, { status: 201 });

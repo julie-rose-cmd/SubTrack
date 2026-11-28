@@ -1,274 +1,119 @@
 "use client";
 
-import { useRouter } from 'next/navigation';
-import { 
-  Home, Car, BarChart2,
-  Lock, Calendar, Copy, ChevronRight
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, CarFront, House, RefreshCw, Wallet } from "lucide-react";
+
+type Household = {
+  id: string;
+  unit: string;
+  building: string;
+  resident_name: string;
+  email: string;
+  balance: number | string;
+  status: string;
+  parking_slot: string | null;
+  created_at: string;
+};
+
+type Summary = {
+  households: Household[];
+  totalHouseholds: number;
+  outstandingBalance: number;
+  monthlyAssociationFee: number;
+  expectedMonthlyAssessments: number;
+  parkingTotal: number;
+  parkingAssigned: number;
+  parkingAvailable: number;
+};
+
+const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
+const emptySummary: Summary = {
+  households: [], totalHouseholds: 0, outstandingBalance: 0,
+  monthlyAssociationFee: 50, expectedMonthlyAssessments: 0,
+  parkingTotal: 0, parkingAssigned: 0, parkingAvailable: 0,
+};
 
 export default function AdministratorDashboard() {
   const router = useRouter();
+  const [summary, setSummary] = useState(emptySummary);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // TEMPORARY PLACEHOLDER DATA
-  const mockDashboardData = {
-    collectedThisMonth: 440.00,
-    assessedTotal: 680.00,
-    outstandingAssessments: 240.00,
-    outstandingHouseholdsCount: 2,
-    registeredCurrent: 4,
-    registeredPending: 2,
-    parkingVacant: 2,
-    parkingUnassigned: 2,
-    hoaDuesCollected: 400.00,
-    hoaDuesTotal: 600.00,
-    parkingChargesCollected: 40.00,
-    parkingChargesTotal: 80.00,
-    netCollections: 440.00,
-    paymentExceptionsCount: 2,
-    recentCollections: [
-      { id: '1', date: '18 Oct · 10:42', receipt: 'SIM-261018-0042', resident: 'A-101 · Adrian Lleva', method: 'GCash', amount: 120.00 },
-      { id: '2', date: '12 Oct · 14:20', receipt: 'SIM-261012-0041', resident: 'B-203 · Nina Shah', method: 'GCash', amount: 100.00 },
-      { id: '3', date: '08 Oct · 11:05', receipt: 'SIM-261008-0040', resident: 'B-201 · Leo Santos', method: 'GCash', amount: 100.00 },
-      { id: '4', date: '05 Oct · 09:30', receipt: 'SIM-261005-0039', resident: 'A-102 · Owen Clarke', method: 'GCash', amount: 120.00 },
-    ]
-  };
+  const loadSummary = useCallback(async () => {
+    setIsLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/summary", { cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        router.replace("/");
+        return;
+      }
+      if (!response.ok) throw new Error(result.error ?? "Could not load the community summary.");
+      setSummary(result as Summary);
+    } catch (cause) {
+      setSummary(emptySummary);
+      setError(cause instanceof Error ? cause.message : "Could not load the community summary.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [router]);
 
-  const collectionPercentage = ((mockDashboardData.collectedThisMonth / mockDashboardData.assessedTotal) * 100).toFixed(1);
-  const totalHouseholds = mockDashboardData.registeredCurrent + mockDashboardData.registeredPending;
-  const totalParkingOccupied = mockDashboardData.parkingVacant + mockDashboardData.parkingUnassigned; 
-  const totalParkingSlots = 6;
+  useEffect(() => { void loadSummary(); }, [loadSummary]);
+
+  const cards = [
+    { label: "Households", value: isLoading || error ? "—" : String(summary.totalHouseholds), detail: "Registered in Supabase", icon: House, action: "/admin/households" },
+    { label: "Recorded outstanding balance", value: isLoading || error ? "—" : peso.format(summary.outstandingBalance), detail: "Sum of household balance records", icon: Wallet, action: "/admin/households" },
+    { label: "Monthly association fee", value: isLoading || error ? "—" : peso.format(summary.monthlyAssociationFee), detail: "Shared rate for each household", icon: Wallet, action: "/admin/assessment-schedules" },
+    { label: "Parking spaces", value: isLoading || error ? "—" : `${summary.parkingAssigned} / ${summary.parkingTotal}`, detail: error ? "Inventory unavailable" : `${summary.parkingAvailable} currently available`, icon: CarFront, action: "/admin/parking-inventory" },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#f9f9f9] flex font-[Arial]">
-      
-      
-
-      {/* MAIN CONTENT */}
-      <div className="flex-1 text-[#2d2d2d] overflow-y-auto">
-        
-        {/* Topbar */}
-        <div className="flex justify-between items-center px-8 py-4 border-b border-gray-200 bg-white">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-gray-500">SineGANG</span>
-            <ChevronRight size={14} className="text-gray-400" />
-            <span className="font-bold">Administration</span>
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:px-9">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-700">Community operations</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Community overview</h1>
+            <p className="mt-2 text-sm text-slate-500">Current household balances, shared assessment rate, and parking inventory.</p>
           </div>
-          <div className="flex items-center gap-4">
-            <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-sm">Demonstration data</span>
-            <div className="flex items-center gap-1 text-sm text-gray-500">
-              <Lock size={14} /> Secure session
-            </div>
-          </div>
-        </div>
+          <button onClick={() => void loadSummary()} type="button" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-100"><RefreshCw size={15} /> Refresh</button>
+        </header>
 
-        <div className="p-8 max-w-[1400px] mx-auto">
-          {/* Header */}
-          <div className="flex justify-between items-end mb-6">
-            <div>
-              <div className="text-sm text-gray-500 uppercase mb-1">COMMUNITY OPERATIONS / OCTOBER 2026</div>
-              <h1 className="text-2xl font-bold mb-2">Community overview</h1>
-              <p className="text-base text-gray-600">October collections and payment-driven parking, reconciled at one snapshot.</p>
-            </div>
-            <button 
-              onClick={() => router.push('/admin/board-reports')}
-              type="button" 
-              className="flex items-center gap-2 bg-white hover:bg-gray-50 border border-gray-200 px-4 py-2 rounded-lg text-base font-bold shadow-sm transition-colors cursor-pointer"
-            >
-              <BarChart2 size={16} /> View board reports
+        {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error} No sample records are shown.</p>}
+
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Community summary">
+          {cards.map(({ label, value, detail, icon: Icon, action }) => (
+            <button key={label} type="button" onClick={() => router.push(action)} className="rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-orange-300 hover:shadow-md">
+              <span className="flex items-center justify-between text-sm text-slate-500"><span>{label}</span><Icon size={17} /></span>
+              <span className="mt-4 block text-2xl font-semibold tabular-nums">{value}</span>
+              <span className="mt-1 block text-xs text-slate-500">{detail}</span>
             </button>
+          ))}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div><h2 className="font-semibold">Household balances</h2><p className="mt-1 text-xs text-slate-500">Values shown come directly from household records.</p></div>
+            <button type="button" onClick={() => router.push("/admin/households")} className="inline-flex items-center gap-1 text-sm font-semibold text-orange-700">Directory <ArrowRight size={15} /></button>
           </div>
-
-          <div className="flex justify-between items-center text-sm text-gray-500 mb-6">
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-[#ff8c00]"></div>
-              After payment · 18 Oct 2026, 10:42
-            </div>
-            <div>PHP · Ledger</div>
-          </div>
-
-          {/* 4 Summary Cards - Now Interactive */}
-          <div className="grid grid-cols-4 gap-4 mb-8">
-            <div 
-              onClick={() => router.push('/admin/board-reports')}
-              className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm cursor-pointer hover:border-[#ff8c00] hover:shadow-md transition-all group"
-            >
-              <div className="flex justify-between items-start mb-2">
-                <div className="text-sm text-gray-500 group-hover:text-[#ff8c00] transition-colors">Collected this month</div>
-                <Calendar size={16} className="text-gray-400 group-hover:text-[#ff8c00] transition-colors" />
-              </div>
-              <div className="text-2xl font-bold mb-2">₱{mockDashboardData.collectedThisMonth.toFixed(2)}</div>
-              <div className="text-sm text-gray-500">{collectionPercentage}% of ₱{mockDashboardData.assessedTotal.toFixed(2)} assessed</div>
-            </div>
-            
-            <div 
-              onClick={() => router.push('/admin/board-reports')}
-              className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm cursor-pointer hover:border-[#ff8c00] hover:shadow-md transition-all group"
-            >
-              <div className="flex justify-between items-start mb-2">
-                <div className="text-sm text-gray-500 group-hover:text-[#ff8c00] transition-colors">Outstanding assessments</div>
-                <Copy size={16} className="text-gray-400 group-hover:text-[#ff8c00] transition-colors" />
-              </div>
-              <div className="text-2xl font-bold mb-2">₱{mockDashboardData.outstandingAssessments.toFixed(2)}</div>
-              <div className="text-sm text-gray-500">{mockDashboardData.outstandingHouseholdsCount} households · Due 31 Oct</div>
-            </div>
-            
-            <div 
-              onClick={() => router.push('/admin/households')}
-              className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm cursor-pointer hover:border-[#ff8c00] hover:shadow-md transition-all group"
-            >
-              <div className="flex justify-between items-start mb-2">
-                <div className="text-sm text-gray-500 group-hover:text-[#ff8c00] transition-colors">Registered households</div>
-                <Home size={16} className="text-gray-400 group-hover:text-[#ff8c00] transition-colors" />
-              </div>
-              <div className="text-2xl font-bold mb-2">{totalHouseholds} / {totalHouseholds}</div>
-              <div className="text-sm text-gray-500">{mockDashboardData.registeredCurrent} current · {mockDashboardData.registeredPending} payment pending</div>
-            </div>
-            
-            <div 
-              onClick={() => router.push('/admin/parking-inventory')}
-              className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm cursor-pointer hover:border-[#ff8c00] hover:shadow-md transition-all group"
-            >
-              <div className="flex justify-between items-start mb-2">
-                <div className="text-sm text-gray-500 group-hover:text-[#ff8c00] transition-colors">Parking occupied</div>
-                <Car size={16} className="text-gray-400 group-hover:text-[#ff8c00] transition-colors" />
-              </div>
-              <div className="text-2xl font-bold mb-2">{totalParkingOccupied} / {totalParkingSlots}</div>
-              <div className="text-sm text-gray-500">{mockDashboardData.parkingVacant} vacant · {mockDashboardData.parkingUnassigned} unassigned</div>
-            </div>
-          </div>
-
-          {/* Progress and Review Section */}
-          <div className="grid grid-cols-3 gap-6 mb-8">
-            <div className="col-span-2 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-              <div className="flex justify-between items-center mb-6">
-                <div className="text-base font-bold">October collection progress</div>
-                <div className="text-sm font-bold">01–18 Oct 2026</div>
-              </div>
-              
-              <div className="mb-6">
-                <div className="flex justify-between text-sm font-bold mb-2">
-                  <span>HOA dues</span>
-                  <span>₱{mockDashboardData.hoaDuesCollected.toFixed(2)} / ₱{mockDashboardData.hoaDuesTotal.toFixed(2)}</span>
-                </div>
-                <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-[#ff8c00] h-2 rounded-full" style={{ width: `${(mockDashboardData.hoaDuesCollected / mockDashboardData.hoaDuesTotal) * 100}%` }}></div>
-                </div>
-              </div>
-
-              <div className="mb-6 border-b border-gray-100 pb-6">
-                <div className="flex justify-between text-sm font-bold mb-2">
-                  <span>Parking charges</span>
-                  <span>₱{mockDashboardData.parkingChargesCollected.toFixed(2)} / ₱{mockDashboardData.parkingChargesTotal.toFixed(2)}</span>
-                </div>
-                <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-[#ff8c00] h-2 rounded-full" style={{ width: `${(mockDashboardData.parkingChargesCollected / mockDashboardData.parkingChargesTotal) * 100}%` }}></div>
-                </div>
-              </div>
-
-              <div className="flex justify-between text-sm mt-4">
-                <span className="text-gray-500">Net collections · No fees or adjustments</span>
-                <span className="font-bold">₱{mockDashboardData.netCollections.toFixed(2)}</span>
-              </div>
-            </div>
-
-            <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-              <div>
-                <div className="text-base font-bold mb-4">Needs review</div>
-                <div className="flex justify-between items-center mb-4">
-                  <div className="text-base font-bold">{mockDashboardData.paymentExceptionsCount} payment exceptions</div>
-                  <button 
-                    onClick={() => router.push('/admin/parking-inventory')}
-                    type="button" 
-                    className="px-4 py-1 text-sm font-bold border border-[#ff8c00] text-[#ff8c00] rounded-full hover:bg-[#fff4e5] transition-colors cursor-pointer"
-                  >
-                    Review
-                  </button>
-                </div>
-                <p className="text-sm text-gray-600 mb-4">
-                  A-103 and B-202 each owe ₱ 120.00 for October. Their allocated parking slots are classified vacant.
-                </p>
-                <p className="text-sm text-gray-500">
-                  Not overdue: due 31 Oct 2026. No manual occupancy override is applied.
-                </p>
-              </div>
-              <button 
-                onClick={() => router.push('/admin/parking-inventory')}
-                type="button" 
-                className="text-sm font-bold flex items-center mt-4 hover:text-[#ff8c00] transition-colors cursor-pointer w-fit"
-              >
-                Review parking inventory <ChevronRight size={14} className="ml-1" />
-              </button>
-            </div>
-          </div>
-
-          {/* Table */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm mb-6">
-            <div className="flex justify-between items-center p-6 border-b border-gray-100">
-              <div className="text-base font-bold">Recent simulated collections</div>
-              <button 
-                onClick={() => router.push('/admin/board-reports')}
-                type="button" 
-                className="text-sm font-bold flex items-center hover:text-[#ff8c00] transition-colors cursor-pointer"
-              >
-                View reports <ChevronRight size={14} className="ml-1" />
-              </button>
-            </div>
-            <table className="w-full text-sm text-left">
-              <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-100">
-                <tr>
-                  <th className="px-6 py-4">Posted</th>
-                  <th className="px-6 py-4">Audit receipt</th>
-                  <th className="px-6 py-4">Household / resident</th>
-                  <th className="px-6 py-4">Method</th>
-                  <th className="px-6 py-4">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mockDashboardData.recentCollections.map((transaction) => (
-                  <tr key={transaction.id} className="border-b border-gray-50">
-                    <td className="px-6 py-4 font-bold">{transaction.date}</td>
-                    <td className="px-6 py-4 text-gray-600">{transaction.receipt}</td>
-                    <td className="px-6 py-4">{transaction.resident}</td>
-                    <td className="px-6 py-4">{transaction.method}</td>
-                    <td className="px-6 py-4 font-bold">₱{transaction.amount.toFixed(2)}</td>
-                  </tr>
-                ))}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Unit</th><th className="px-5 py-3">Resident</th><th className="px-5 py-3">Street</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Recorded balance</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {summary.households.map((household) => <tr key={household.id}><td className="px-5 py-4 font-semibold">{household.unit}</td><td className="px-5 py-4">{household.resident_name}</td><td className="px-5 py-4">{household.building}</td><td className="px-5 py-4">{household.status}</td><td className="px-5 py-4 text-right font-medium tabular-nums">{peso.format(Number(household.balance))}</td></tr>)}
+                {!isLoading && !error && summary.households.length === 0 && <tr><td colSpan={5} className="px-5 py-10 text-center text-slate-500">No household records in the database yet.</td></tr>}
               </tbody>
             </table>
-            <div className="px-6 py-4 text-sm text-gray-500 border-t border-gray-100">
-              {mockDashboardData.recentCollections.length} posted receipts · ₱{mockDashboardData.netCollections.toFixed(2)} total · No live banking transactions
-            </div>
           </div>
+          <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Expected monthly association assessments: {isLoading || error ? "—" : peso.format(summary.expectedMonthlyAssessments)}. This is a projection, not collected payment.</div>
+        </section>
 
-          {/* Footer Cards */}
-          <div className="grid grid-cols-3 gap-6 pb-10">
-            <div className="col-span-2 bg-white p-4 rounded-lg border border-gray-200">
-              <div className="text-sm font-bold mb-1">Parking follows payment, not manual occupancy.</div>
-              <div className="text-sm text-gray-500">Occupied = allocated + current dues and parking paid. Vacant = allocated with no active payer. Unassigned = no allocation.</div>
-            </div>
-            <div className="bg-white p-4 rounded-lg border border-gray-200">
-              <div className="text-sm font-bold mb-1">Board review ready</div>
-              <div className="text-sm text-gray-500">Financial and parking audits share this 18 Oct, 10:42 snapshot.</div>
-            </div>
-          </div>
-          
-          <div className="text-sm text-gray-400 pb-8">
-            SineGANG HOA · Private community records
-          </div>
-
-        </div>
-      </div> 
-    </div>
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          Payment collections and payment history are not included here because the app has no persisted payment ledger yet. Simulated checkout activity is not counted as collected money.
+        </section>
+      </div>
+    </main>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-

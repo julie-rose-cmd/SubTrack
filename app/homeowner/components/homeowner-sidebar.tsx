@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { FileText, Home, LogOut, ShieldCheck } from "lucide-react";
+import { useHomeownerAccount } from "./homeowner-account-provider";
 
 const navigationItems = [
   { label: "Overview", href: "/homeowner/overview", icon: Home },
@@ -16,6 +17,9 @@ const navigationItems = [
 export default function HomeownerSidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const { homeowner, loading } = useHomeownerAccount();
+  const name = homeowner?.name ?? (loading ? "Loading account…" : "Homeowner");
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "H";
 
   async function handleSignOut() {
     try {
@@ -80,11 +84,11 @@ export default function HomeownerSidebar() {
         </div>
         <div className="mt-4 flex items-center gap-3 border-t border-[#3d3d3d] px-2 pt-4">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3d3d3d] text-xs font-bold">
-            AL
+            {initials}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-bold text-[#f9f9f9]">Adrian Lleva</div>
-            <div className="text-xs text-gray-400">Homeowner · A-101</div>
+            <div className="truncate text-sm font-bold text-[#f9f9f9]">{name}</div>
+            <div className="text-xs text-gray-400">Homeowner{homeowner?.unit ? ` · ${homeowner.unit}` : ""}</div>
           </div>
         </div>
         <button

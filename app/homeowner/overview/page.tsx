@@ -1,76 +1,10 @@
+"use client";
+
 import Link from "next/link";
-import { ArrowRight, CalendarDays, FileText, House } from "lucide-react";
-
-type ParkingStatus = "Occupied" | "Vacant" | "Unassigned";
-
-type Activity = {
-  id: string;
-  date: string;
-  description: string;
-  amount: number;
-};
-
-type Parking = {
-  slot: string | null;
-  status: ParkingStatus;
-  paidThrough: string;
-};
-
-// Demonstration data.
-// Replace with Supabase queries once the backend is integrated.
-const household = {
-  unit: "A-101",
-  court: "Maple Court",
-  id: "HH-001",
-  owner: "Adrian Lleva",
-  greetingName: "Adrian",
-  email: "adrian.lleva@example.com",
-  account: "Registered",
-  cycle: "Monthly",
-  period: "October 2026",
-  asOf: "Before payment · 18 Oct 2026, 10:40",
-};
-
-const balance = {
-  due: "31 Oct 2026",
-  hoa: 100,
-  parking: 20,
-  prior: 0,
-};
-
-const parking: Parking = {
-  slot: "P-01",
-  status: "Vacant",
-  paidThrough: "30 Sep 2026",
-};
-
-const activity: Activity[] = [
-  {
-    id: "a1",
-    date: "01 Oct 2026",
-    description: "October HOA dues assessed",
-    amount: 100,
-  },
-  {
-    id: "a2",
-    date: "01 Oct 2026",
-    description: "October parking assessed · P-01",
-    amount: 20,
-  },
-  {
-    id: "a3",
-    date: "15 Sep 2026",
-    description: "Payment · SIM-260915-0038",
-    amount: -120,
-  },
-];
-
-const nextAssessment = {
-  date: "01 Nov",
-  hoa: 100,
-  parking: 20,
-  due: "30 Nov 2026",
-};
+import { ArrowRight, FileText, House } from "lucide-react";
+import { useHomeownerAccount } from "../components/homeowner-account-provider";
+import { HomeownerAssessmentPanel } from "../components/homeowner-assessment-panel";
+import { ParkingRequestPanel } from "../components/parking-request-panel";
 
 // Currency formatting.
 const peso = new Intl.NumberFormat("en-PH", {
@@ -79,12 +13,6 @@ const peso = new Intl.NumberFormat("en-PH", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-function formatAmount(amount: number) {
-  return amount < 0
-    ? `− ${peso.format(Math.abs(amount))}`
-    : peso.format(amount);
-}
 
 // Shared page styles.
 const cardClass =
@@ -102,83 +30,55 @@ const primaryButton =
 const textLink =
   "inline-flex items-center gap-1 text-xs font-semibold text-neutral-700 transition-colors hover:text-orange-700 hover:underline focus-visible:outline-2 focus-visible:outline-orange-500";
 
-const parkingStyles: Record<ParkingStatus, string> = {
-  Occupied: "border-orange-300 bg-orange-50 text-orange-800",
-  Vacant: "border-emerald-300 bg-emerald-50 text-emerald-800",
-  Unassigned: "border-neutral-300 bg-neutral-100 text-neutral-700",
-};
-
-function ParkingBadge({ status }: { status: ParkingStatus }) {
+function ParkingBadge({ assigned }: { assigned: boolean }) {
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${parkingStyles[status]}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${assigned ? "border-orange-300 bg-orange-50 text-orange-800" : "border-neutral-300 bg-neutral-100 text-neutral-700"}`}
     >
-      {status}
+      {assigned ? "Assigned" : "Unassigned"}
     </span>
   );
 }
 
-function getParkingMessage(status: ParkingStatus) {
-  switch (status) {
-    case "Occupied":
-      return {
-        description:
-          "Your household has an active payer for the current period. Your parking allocation is eligible.",
-        action: "Your HOA dues and parking charges are up to date.",
-      };
-
-    case "Vacant":
-      return {
-        description: `Allocated to ${household.unit}, but there is no active payer for the current period. The slot is not currently occupied in the payment ledger.`,
-        action:
-          "Pay the current HOA dues and parking charges to restore eligibility.",
-      };
-
-    case "Unassigned":
-      return {
-        description:
-          "There is currently no parking slot allocated to your household.",
-        action: "Contact the HOA office for allocation assistance.",
-      };
-  }
-}
-
 export default function HomeownerOverviewPage() {
-  const outstanding = balance.hoa + balance.parking + balance.prior;
-
-  const hasOutstandingBalance = outstanding > 0;
-
-  const assessmentTotal = nextAssessment.hoa + nextAssessment.parking;
-
-  const parkingMessage = getParkingMessage(parking.status);
+  const { homeowner, monthlyAssociationFee, transactions, loading, error } = useHomeownerAccount();
+  const homeownerName = homeowner?.name ?? (loading ? "Loading…" : "Homeowner");
+  const householdInfo = {
+    unit: homeowner?.unit ?? "—",
+    id: homeowner?.id.slice(0, 8) ?? "—",
+    owner: homeownerName,
+    greetingName: homeownerName.split(/\s+/)[0],
+    email: homeowner?.email ?? "—",
+    court: homeowner?.building ?? "—",
+    period: new Intl.DateTimeFormat("en-PH", { month: "long", year: "numeric" }).format(new Date()),
+    asOf: homeowner ? "Account data from Supabase" : loading ? "Loading household account…" : "No linked household account",
+    account: homeowner?.status ?? "Unavailable",
+    cycle: "Monthly",
+  };
+  const outstanding = homeowner ? Number(homeowner.balance) : null;
+  const currentParkingSlots = homeowner?.parkingSlots?.length
+    ? homeowner.parkingSlots
+    : homeowner?.parkingSlot ? [homeowner.parkingSlot] : [];
 
   const breakdown = [
     {
-      label: "October HOA dues",
-      value: balance.hoa,
-    },
-    {
-      label: `October parking · ${parking.slot ?? "None"}`,
-      value: balance.parking,
-    },
-    {
-      label: "Prior balance / fees",
-      value: balance.prior,
+      label: "Recorded household balance",
+      value: outstanding,
     },
   ];
 
   const householdDetails = [
     {
       label: "Household ID",
-      value: household.id,
+      value: householdInfo.id,
     },
     {
       label: "Resident account",
-      value: household.account,
+      value: householdInfo.account,
     },
     {
       label: "Assessment cycle",
-      value: household.cycle,
+      value: householdInfo.cycle,
     },
   ];
 
@@ -189,16 +89,16 @@ export default function HomeownerOverviewPage() {
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs uppercase tracking-wide text-neutral-500">
-              Household {household.unit} / {household.period}
+              Household {householdInfo.unit} / {householdInfo.period}
             </p>
 
             <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-              Good morning, {household.greetingName}.
+              Good morning, {householdInfo.greetingName}.
             </h1>
 
             <p className="mt-2 text-sm leading-relaxed text-neutral-500">
               Your household account, at a glance. Everything is connected to
-              unit {household.unit}.
+              unit {householdInfo.unit}.
             </p>
           </div>
 
@@ -218,7 +118,7 @@ export default function HomeownerOverviewPage() {
               aria-hidden="true"
               className="h-2 w-2 shrink-0 rounded-full bg-orange-500"
             />
-            {household.asOf}
+            {householdInfo.asOf}
           </p>
 
           <p className="text-neutral-500">PHP · Ledger</p>
@@ -233,17 +133,11 @@ export default function HomeownerOverviewPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold">Outstanding balance</h2>
 
-                {hasOutstandingBalance ? (
-                  <span className={badgeClass}>Due {balance.due}</span>
-                ) : (
-                  <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
-                    {outstanding < 0 ? "Credit balance" : "Fully paid"}
-                  </span>
-                )}
+                <span className={badgeClass}>{homeowner ? "Database balance" : loading ? "Loading" : "Account unavailable"}</span>
               </div>
 
               <p className="mt-5 text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
-                {formatAmount(outstanding)}
+                {outstanding === null ? "—" : peso.format(outstanding)}
               </p>
 
               {/* Balance breakdown */}
@@ -255,7 +149,7 @@ export default function HomeownerOverviewPage() {
                     </dt>
 
                     <dd className="mt-1.5 text-sm font-bold tabular-nums">
-                      {formatAmount(item.value)}
+                      {item.value === null ? "—" : peso.format(item.value)}
                     </dd>
                   </div>
                 ))}
@@ -263,17 +157,18 @@ export default function HomeownerOverviewPage() {
 
               {/* Payment action */}
               <div className="mt-5 border-t border-neutral-200 pt-4">
-                {hasOutstandingBalance ? (
-                  <Link href="/homeowner/payment-checkout?assessments=hoa-dues%2Cparking" className={primaryButton}>
+                {monthlyAssociationFee !== null && monthlyAssociationFee > 0 ? (
+                  <Link href="/homeowner/payment-checkout?assessments=hoa-dues" className={primaryButton}>
                     <ArrowRight size={16} aria-hidden="true" />
-                    Payment
+                    Review monthly assessment
                   </Link>
                 ) : (
-                  <p className="text-sm font-medium text-emerald-700">
-                    You have no outstanding charges for the current period.
+                  <p className="text-sm font-medium text-neutral-500">
+                    {monthlyAssociationFee === null ? loading ? "Loading the shared assessment fee…" : "Monthly assessment fee unavailable." : "No monthly assessment is currently configured."}
                   </p>
                 )}
               </div>
+              {error && <p role="alert" className="mt-3 text-xs text-rose-700">{error}</p>}
             </section>
 
             {/* Recent account activity */}
@@ -322,7 +217,7 @@ export default function HomeownerOverviewPage() {
                   </thead>
 
                   <tbody>
-                    {activity.length === 0 ? (
+                    {transactions.length === 0 ? (
                       <tr>
                         <td
                           colSpan={3}
@@ -332,13 +227,13 @@ export default function HomeownerOverviewPage() {
                         </td>
                       </tr>
                     ) : (
-                      activity.map((entry) => (
+                      transactions.map((entry) => (
                         <tr
                           key={entry.id}
                           className="border-b border-neutral-100 last:border-b-0 hover:bg-neutral-50"
                         >
                           <td className="whitespace-nowrap px-3 py-4 text-xs font-medium">
-                            {entry.date}
+                            {new Intl.DateTimeFormat("en-PH", { dateStyle: "medium" }).format(new Date(entry.createdAt))}
                           </td>
 
                           <td className="px-3 py-4 text-xs leading-relaxed">
@@ -346,7 +241,7 @@ export default function HomeownerOverviewPage() {
                           </td>
 
                           <td className="whitespace-nowrap px-3 py-4 text-right text-xs font-medium tabular-nums">
-                            {formatAmount(entry.amount)}
+                            {entry.entryType === "Payment" ? `−${peso.format(entry.amount)}` : peso.format(entry.amount)}
                           </td>
                         </tr>
                       ))
@@ -356,42 +251,11 @@ export default function HomeownerOverviewPage() {
               </div>
 
               <p className="mt-4 text-xs leading-relaxed text-neutral-500">
-                {activity.length > 0
-                  ? "Latest payment was applied to September dues and parking."
-                  : "Recorded transactions will appear here."}
+                No payment transactions have been recorded in the account ledger yet.
               </p>
             </section>
 
-            {/* Next assessment */}
-            <section className={cardClass}>
-              <h2 className="text-sm font-semibold">Next assessment</h2>
-
-              <div className="mt-4 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
-                    <span>{nextAssessment.date}</span>
-
-                    <span className="tabular-nums">
-                      {peso.format(assessmentTotal)}
-                    </span>
-                  </p>
-
-                  <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-                    HOA {peso.format(nextAssessment.hoa)}
-                    {" + parking "}
-                    {peso.format(nextAssessment.parking)}
-                    {" · Due "}
-                    {nextAssessment.due}
-                  </p>
-                </div>
-
-                <CalendarDays
-                  size={21}
-                  aria-hidden="true"
-                  className="shrink-0 text-neutral-600"
-                />
-              </div>
-            </section>
+            <HomeownerAssessmentPanel />
           </div>
 
           {/* Right column */}
@@ -411,11 +275,11 @@ export default function HomeownerOverviewPage() {
 
                 <div className="min-w-0">
                   <p className="break-words text-sm font-bold">
-                    {household.unit} · {household.court}
+                  {householdInfo.unit} · {householdInfo.court}
                   </p>
 
                   <p className="mt-1 break-words text-xs text-neutral-500">
-                    {household.owner}
+                    {householdInfo.owner}
                   </p>
                 </div>
               </div>
@@ -434,58 +298,35 @@ export default function HomeownerOverviewPage() {
               </dl>
 
               <p className="mt-5 break-all text-xs text-neutral-500">
-                {household.email}
+                {householdInfo.email}
               </p>
             </section>
+
+            <ParkingRequestPanel />
 
             {/* Parking compliance */}
             <section className={cardClass}>
-              <h2 className="text-sm font-semibold">Parking compliance</h2>
+              <h2 className="text-sm font-semibold">Parking assignment</h2>
 
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-3xl font-bold tracking-tight">
-                  {parking.slot ?? "None"}
-                </p>
+                {currentParkingSlots.length > 0 ? (
+                  <ul aria-label="Assigned parking spaces" className="flex flex-wrap gap-2">
+                    {currentParkingSlots.map((slot) => <li key={slot} className="rounded-lg bg-neutral-50 px-3 py-2 text-xl font-bold tracking-tight">{slot}</li>)}
+                  </ul>
+                ) : <p className="text-3xl font-bold tracking-tight">None</p>}
 
-                <ParkingBadge status={parking.status} />
+                <ParkingBadge assigned={currentParkingSlots.length > 0} />
               </div>
+              <p className="mt-4 text-xs leading-relaxed text-neutral-600">Parking availability and assignments are managed by the administrator.</p>
 
-              <dl className="mt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <dt className="text-neutral-500">Paid through</dt>
-
-                  <dd className="font-medium">
-                    {parking.status === "Unassigned"
-                      ? "Not applicable"
-                      : parking.paidThrough}
-                  </dd>
-                </div>
-              </dl>
-
-              <p className="mt-5 text-xs leading-relaxed text-neutral-600">
-                {parkingMessage.description}
-              </p>
-
-              <p className="mt-4 text-xs font-semibold leading-relaxed">
-                {parkingMessage.action}
-              </p>
-
-              <div className="mt-4 border-t border-neutral-100 pt-4">
-                <Link href="/homeowner/parking" className={textLink}>
-                  View my parking
-                  <ArrowRight size={13} aria-hidden="true" />
-                </Link>
-              </div>
             </section>
 
-            {/* Demonstration notice */}
+            {/* Payment status notice */}
             <aside className="rounded-xl border border-neutral-100 bg-white p-4 shadow-sm">
               <h2 className="text-xs font-semibold">Safe to explore</h2>
 
               <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-                Checkout is intended for simulated payments. No real banking
-                transactions are performed by this overview. Account and parking
-                records shown here are demonstration data.
+                Checkout is simulated and does not change your database balance. Account and parking details above are loaded from your household record.
               </p>
             </aside>
           </div>

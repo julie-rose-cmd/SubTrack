@@ -80,10 +80,6 @@ export default function PaymentSuccessNotice({
     household,
     status,
   });
-  const parkingWasPaid = assessments.some((assessment) =>
-    assessment.toLowerCase().includes("parking"),
-  );
-
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f7f7f6] px-5 py-10 text-[#292927]">
       <section className="w-full max-w-xl rounded-3xl border border-neutral-100 bg-white p-7 text-center shadow-sm sm:p-10">
@@ -97,7 +93,7 @@ export default function PaymentSuccessNotice({
           Payment successful
         </h1>
         <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-neutral-500">
-          Your simulated payment has been recorded for demonstration. No real money was transferred.
+          This simulated receipt is not saved to the account ledger. No money was transferred and your recorded balance is unchanged.
         </p>
 
         <div className="mt-8 rounded-2xl bg-neutral-50 p-5 text-left sm:p-6">
@@ -123,12 +119,6 @@ export default function PaymentSuccessNotice({
             <div className="flex justify-between gap-3">
               <dt className="text-neutral-500">Assessments</dt>
               <dd className="max-w-[65%] text-right font-medium">{assessments.join(", ")}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-neutral-500">Parking status</dt>
-              <dd className="text-right font-semibold text-emerald-700">
-                {parkingWasPaid ? "P-01 renewed · Simulation" : "P-01 unchanged"}
-              </dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-neutral-500">Status</dt>

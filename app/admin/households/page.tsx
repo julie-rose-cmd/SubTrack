@@ -29,31 +29,8 @@ type HouseholdRow = {
 export default function HouseholdDirectory() {
   const router = useRouter();
 
-  // 1. INTERACTIVE STATE
-  const initialHouseholds = [
-    { id: '1', unit: 'A-101', building: 'Maple Court', resident: 'Adrian Lleva', contact: 'adrian.lleva@example.com', balance: 0.00, status: 'Current', slot: 'P-01' },
-    { id: '2', unit: 'A-102', building: 'Maple Court', resident: 'Owen Clarke', contact: 'owen.clarke@example.com', balance: 0.00, status: 'Current', slot: 'P-02' },
-    { id: '3', unit: 'A-103', building: 'Oak Court', resident: 'Iris Chen', contact: 'iris.chen@example.com', balance: 120.00, status: 'Payment pending', slot: 'P-03' },
-    { id: '4', unit: 'B-201', building: 'Pine Court', resident: 'Leo Santos', contact: 'leo.santos@example.com', balance: 0.00, status: 'Current', slot: '—' },
-    { id: '5', unit: 'B-202', building: 'Pine Court', resident: 'Eva Martin', contact: 'eva.martin@example.com', balance: 120.00, status: 'Payment pending', slot: 'P-04' },
-    { id: '6', unit: 'B-203', building: 'Pine Court', resident: 'Nina Shah', contact: 'nina.shah@example.com', balance: 0.00, status: 'Current', slot: '—' },
-  ];
-
-  // Auto-generate extra records to demonstrate the ellipsis pagination design
-  for(let i = 7; i <= 45; i++) {
-    initialHouseholds.push({
-      id: i.toString(),
-      unit: `C-${300 + i}`,
-      building: 'Cedar Court',
-      resident: `Demo Resident ${i}`,
-      contact: `demo${i}@example.com`,
-      balance: i % 4 === 0 ? 150.00 : 0.00,
-      status: i % 4 === 0 ? 'Payment pending' : 'Current',
-      slot: i % 5 === 0 ? `P-${10 + i}` : '—'
-    });
-  }
-
-  const [households, setHouseholds] = useState<HouseholdRow[]>(initialHouseholds);
+  // This directory only displays records returned by the database.
+  const [households, setHouseholds] = useState<HouseholdRow[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All statuses');
@@ -109,15 +86,12 @@ export default function HouseholdDirectory() {
           slot: item.parking_slot ?? "—",
         }));
 
-        setHouseholds((current) => [
-          ...databaseHouseholds,
-          ...current.filter((row) => !databaseHouseholds.some((item: { unit: string }) => item.unit.toLowerCase() === row.unit.toLowerCase())),
-        ]);
+        setHouseholds(databaseHouseholds);
       } catch (loadError) {
         if (!cancelled) {
           setLoadError(loadError instanceof Error ? loadError.message : "Could not load households from Supabase.");
         }
-        // Keep the seeded demonstration records visible if the database is unavailable.
+        if (!cancelled) setHouseholds([]);
       }
     }
 
@@ -217,7 +191,7 @@ return (
             <span className="font-bold">Administration</span>
           </div>
           <div className="flex items-center gap-4">
-            <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-sm">Demonstration data</span>
+            <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-sm">Live household records</span>
             <div className="flex items-center gap-1 text-sm text-gray-500">
               <Lock size={14} /> Secure session
             </div>
@@ -228,9 +202,9 @@ return (
           {/* Header */}
           <div className="flex justify-between items-end mb-6">
             <div>
-              <div className="text-sm text-gray-500 uppercase mb-1">COMMUNITY OPERATIONS / OCTOBER 2026</div>
+              <div className="text-sm text-gray-500 uppercase mb-1">COMMUNITY OPERATIONS</div>
               <h1 className="text-2xl font-bold mb-2">Household directory</h1>
-              <p className="text-base text-gray-600">Manage unit records and registered residents. Financial audit history is always retained.</p>
+              <p className="text-base text-gray-600">Manage database-backed household records and registered residents.</p>
             </div>
             <button 
               onClick={handleNavigateToSetup}
@@ -243,14 +217,14 @@ return (
 
           {loadError && (
             <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="alert">
-              <strong>Supabase household data did not load.</strong> {loadError} The directory is currently showing demonstration records.
+              <strong>Supabase household data did not load.</strong> {loadError} No placeholder residents are being shown.
             </div>
           )}
 
           <div className="flex justify-between items-center text-sm text-gray-500 mb-8">
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 rounded-full bg-[#ff8c00]"></div>
-              After payment · 18 Oct 2026, 10:42
+              Database records
             </div>
             <div>PHP · Ledger</div>
           </div>

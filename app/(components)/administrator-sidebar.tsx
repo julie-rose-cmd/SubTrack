@@ -90,10 +90,10 @@ export default function AdministratorSidebar() {
         <div className="flex items-center justify-between border-t border-[#3d3d3d] px-2 pt-4">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#3d3d3d] text-sm">
-              JL
+              A
             </div>
             <div>
-              <div className="text-sm font-bold">Vince Adrian</div>
+              <div className="text-sm font-bold">Administrator</div>
               <div className="text-sm text-gray-400">Administrator</div>
             </div>
           </div>

@@ -1,259 +1,272 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CarFront, Plus, RefreshCw, Search, SquareParking } from "lucide-react";
 
-import {
-  ArrowRight, Car, ChevronRight, CircleAlert, CircleCheck, CircleHelp,
-  Download, Plus, RefreshCw, Search, SquareParking,
-} from "lucide-react";
-import { ReportSummaryCard } from "../../(components)/report-summary-card";
-
-type Classification = "Occupied" | "Vacant" | "Unassigned";
-type ClassificationFilter = Classification | "All";
 type Household = {
   id: string;
-  resident: string;
-  paidThrough: string | null;
-  currentHoaPaid: boolean;
-  currentParkingPaid: boolean;
-  pending: number;
-};
-type ParkingSlot = { id: string; householdId: string | null; updated: string };
-type AuditEntry = {
-  id: string;
-  timestamp: string;
-  slotId: string;
-  from: Classification | null;
-  to: Classification;
-  reference: string;
-  event: "Payment" | "Period expiry" | "Allocation" | "Inventory";
-};
-type Reservation = {
-  id: string;
-  householdId: string;
-  requestedSlot: string;
-  status: "Pending" | "Confirmed" | "Cancelled";
+  unit: string;
+  resident_name: string;
+  balance: number | string;
+  parking_slot: string | null;
 };
 
-// Fixed October 2026 demonstration snapshot. Not live payment data.
-const households: Household[] = [
-  { id: "A-101", resident: "Adrian Lleva", paidThrough: "31 Oct 2026", currentHoaPaid: true, currentParkingPaid: true, pending: 0 },
-  { id: "A-102", resident: "Owen Clarke", paidThrough: "31 Oct 2026", currentHoaPaid: true, currentParkingPaid: true, pending: 0 },
-  { id: "A-103", resident: "", paidThrough: "30 Sep 2026", currentHoaPaid: false, currentParkingPaid: false, pending: 120 },
-  { id: "B-202", resident: "", paidThrough: "30 Sep 2026", currentHoaPaid: false, currentParkingPaid: false, pending: 120 },
-  { id: "B-201", resident: "Leo Santos", paidThrough: null, currentHoaPaid: true, currentParkingPaid: false, pending: 0 },
-  { id: "B-203", resident: "Nina Shah", paidThrough: null, currentHoaPaid: true, currentParkingPaid: false, pending: 0 },
-];
-const initialSlots: ParkingSlot[] = [
-  { id: "P-01", householdId: "A-101", updated: "18 Oct · 10:42" },
-  { id: "P-02", householdId: "A-102", updated: "05 Oct · 09:30" },
-  { id: "P-03", householdId: "A-103", updated: "01 Oct · 00:00" },
-  { id: "P-04", householdId: "B-202", updated: "01 Oct · 00:00" },
-  { id: "P-05", householdId: null, updated: "01 Oct · 00:00" },
-  { id: "P-06", householdId: null, updated: "01 Oct · 00:00" },
-];
-const initialAudit: AuditEntry[] = [
-  { id: "audit-1", timestamp: "18 Oct · 10:42", slotId: "P-01", from: "Vacant", to: "Occupied", reference: "SIM-261018-0042 · ₱120.00 posted", event: "Payment" },
-  { id: "audit-2", timestamp: "01 Oct · 00:00", slotId: "P-03", from: "Occupied", to: "Vacant", reference: "AUTO-OCT-003 · Paid period ended", event: "Period expiry" },
-  { id: "audit-3", timestamp: "01 Oct · 00:00", slotId: "P-04", from: "Occupied", to: "Vacant", reference: "AUTO-OCT-004 · Paid period ended", event: "Period expiry" },
-];
-// Illustrative requests only; reservations do not change payment classification.
-const reservations: Reservation[] = [
-  { id: "DEMO-RES-001", householdId: "B-201", requestedSlot: "P-05", status: "Pending" },
-  { id: "DEMO-RES-002", householdId: "B-203", requestedSlot: "P-06", status: "Pending" },
-];
+type ParkingSlot = {
+  id: string;
+  slot_code: string;
+  household_id: string | null;
+  updated_at: string;
+};
+
+type ParkingRequest = {
+  id: string;
+  household_id: string;
+  quantity: number;
+  monthly_rate: number;
+  total_monthly: number;
+  status: "Pending" | "Approved" | "Declined";
+  created_at: string;
+  households: { unit: string; resident_name: string } | null;
+};
+
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
-function getHousehold(id: string | null) {
-  return households.find((item) => item.id === id);
-}
-function classify(slot: ParkingSlot): Classification {
-  if (!slot.householdId) return "Unassigned";
-  const household = getHousehold(slot.householdId);
-  return household?.currentHoaPaid && household.currentParkingPaid ? "Occupied" : "Vacant";
-}
-function getCompliance(slot: ParkingSlot): string {
-  const household = getHousehold(slot.householdId);
-  if (!slot.householdId) return "No allocation";
-  if (classify(slot) === "Occupied") return "Current · Fully paid";
-  if (household && household.pending > 0) return `${peso.format(household.pending)} pending`;
-  return "Current parking payment not verified";
-}
-function summarize(slots: ParkingSlot[]) {
-  const counts = { Occupied: 0, Vacant: 0, Unassigned: 0 };
-  for (const slot of slots) counts[classify(slot)] += 1;
-  return { ...counts, total: slots.length, percentage: slots.length ? (counts.Occupied / slots.length) * 100 : 0 };
-}
+const card = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
-const card = "min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/40";
-const button = "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold shadow-sm hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-orange-500 disabled:cursor-not-allowed disabled:opacity-50";
-const primary = "inline-flex items-center justify-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 focus-visible:outline-2 focus-visible:outline-orange-500 disabled:cursor-not-allowed disabled:opacity-50";
-const input = "min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-orange-500";
-const cell = "px-3 py-4 align-middle text-sm text-slate-700";
-const head = "px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-600";
-const tableWrap = "mt-4 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-orange-500";
-const classifications: ClassificationFilter[] = ["All", "Occupied", "Vacant", "Unassigned"];
-const auditFilters = ["All", "Payment", "Period expiry", "Allocation", "Inventory"] as const;
-type AuditFilter = (typeof auditFilters)[number];
-
-function timestamp() {
-  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Manila" }).format(new Date());
-}
-function csvCell(value: string | number) {
-  const text = String(value);
-  const safe = /^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
-function exportAudit(slots: ParkingSlot[], audit: AuditEntry[]) {
-  const rows: (string | number)[][] = [
-    ["Demonstration data - October 2026 snapshot with local edits"],
-    ["Slot", "Household", "Active payer", "Paid through", "Compliance", "Classification", "Last updated"],
-    ...slots.map((slot) => {
-      const household = getHousehold(slot.householdId);
-      return [slot.id, slot.householdId ?? "None", classify(slot) === "Occupied" ? household?.resident || "Unknown" : "None", household?.paidThrough ?? "", getCompliance(slot), classify(slot), slot.updated];
-    }),
-    [], ["Audit timestamp", "Slot", "From", "To", "Event", "Reference"],
-    ...audit.map((entry) => [entry.timestamp, entry.slotId, entry.from ?? "New slot", entry.to, entry.event, entry.reference]),
-  ];
-  const blob = new Blob(["\uFEFF", rows.map((row) => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "subtrack-parking-audit-demo.csv";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function ParkingInventoryDashboard() {
-  const [slots, setSlots] = useState(initialSlots);
-  const [audit, setAudit] = useState(initialAudit);
-  const [search, setSearch] = useState("");
-  const [auditSearch, setAuditSearch] = useState("");
-  const [filter, setFilter] = useState<ClassificationFilter>("All");
-  const [auditFilter, setAuditFilter] = useState<AuditFilter>("All");
-  const [selectedId, setSelectedId] = useState("P-05");
-  const [householdId, setHouseholdId] = useState("");
-  const [newId, setNewId] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
-  const [message, setMessage] = useState("");
+export default function ParkingInventoryPage() {
+  const router = useRouter();
+  const [slots, setSlots] = useState<ParkingSlot[]>([]);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [requests, setRequests] = useState<ParkingRequest[]>([]);
+  const [monthlyRate, setMonthlyRate] = useState("0");
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [slotError, setSlotError] = useState("");
-  const counts = summarize(slots);
-  const selected = slots.find((slot) => slot.id === selectedId);
-  const available = households.filter((household) => !slots.some((slot) => slot.id !== selectedId && slot.householdId === household.id));
-  const visibleSlots = slots.filter((slot) => {
-    const query = search.trim().toLowerCase();
-    const household = getHousehold(slot.householdId);
-    const matches = [slot.id, slot.householdId ?? "", household?.resident ?? "", classify(slot)].some((value) => value.toLowerCase().includes(query));
-    return matches && (filter === "All" || classify(slot) === filter);
-  });
-  const visibleAudit = audit.filter((entry) => {
-    const query = auditSearch.trim().toLowerCase();
-    return (auditFilter === "All" || entry.event === auditFilter) && [entry.slotId, entry.reference, entry.event, entry.timestamp, entry.from ?? "", entry.to].some((value) => value.toLowerCase().includes(query));
-  });
-  const proposed = selected ? { ...selected, householdId: householdId || null } : null;
-  const changed = !!selected && selected.householdId !== (householdId || null);
+  const [message, setMessage] = useState("");
+  const [search, setSearch] = useState("");
+  const [selectedCode, setSelectedCode] = useState("");
+  const [assignedHouseholdId, setAssignedHouseholdId] = useState("");
+  const [newSlotCode, setNewSlotCode] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
-  function chooseSlot(slot: ParkingSlot) {
-    setSelectedId(slot.id);
-    setHouseholdId(slot.householdId ?? "");
-    setReviewing(false);
+  const loadInventory = useCallback(async (preferredCode = "") => {
+    setIsLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/parking", { cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        router.replace("/");
+        return;
+      }
+      if (!response.ok) throw new Error(result.error ?? "Could not load parking inventory.");
+
+      const inventory = (result.slots ?? []) as ParkingSlot[];
+      setSlots(inventory);
+      setHouseholds((result.households ?? []) as Household[]);
+      setRequests((result.requests ?? []).map((item: ParkingRequest) => ({ ...item, quantity: Number(item.quantity), monthly_rate: Number(item.monthly_rate), total_monthly: Number(item.total_monthly) })));
+      setMonthlyRate(String(Number(result.parkingSlotMonthlyFee ?? 0)));
+      const selected = inventory.find((slot) => slot.slot_code === preferredCode) ?? inventory[0];
+      setSelectedCode(selected?.slot_code ?? "");
+      setAssignedHouseholdId(selected?.household_id ?? "");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load parking inventory.");
+      setSlots([]);
+      setHouseholds([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => { void loadInventory(); }, [loadInventory]);
+
+  const selectedSlot = slots.find((slot) => slot.slot_code === selectedCode);
+  const assignedCount = slots.filter((slot) => slot.household_id).length;
+  const availableCount = slots.length - assignedCount;
+  const visibleSlots = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return slots.filter((slot) => {
+      const homeowner = households.find((item) => item.id === slot.household_id);
+      return [slot.slot_code, homeowner?.unit ?? "", homeowner?.resident_name ?? ""]
+        .some((value) => value.toLowerCase().includes(query));
+    });
+  }, [slots, households, search]);
+
+  function selectSlot(slot: ParkingSlot) {
+    setSelectedCode(slot.slot_code);
+    setAssignedHouseholdId(slot.household_id ?? "");
+    setMessage("");
+  }
+
+  async function addSlot() {
     setError("");
     setMessage("");
-    document.getElementById("parking-assignment")?.scrollIntoView({ block: "nearest" });
-  }
-  function addSlot() {
-    const id = newId.trim().toUpperCase();
-    if (!/^P-\d{2,4}$/.test(id)) { setSlotError("Enter a slot ID such as P-07 (2–4 digits)."); return; }
-    if (slots.some((slot) => slot.id === id)) { setSlotError("This slot ID already exists."); return; }
-    const updated = timestamp();
-    const slot = { id, householdId: null, updated };
-    setSlots((previous) => [...previous, slot]);
-    setAudit((previous) => [{ id: `demo-${previous.length + 1}`, timestamp: updated, slotId: id, from: null, to: "Unassigned", reference: "Demo · New slot created", event: "Inventory" }, ...previous]);
-    setNewId(""); setSlotError(""); setAdding(false); setFilter("All"); setSearch(""); chooseSlot(slot);
-    setMessage(`${id} added as Unassigned.`);
-  }
-  function saveAssignment() {
-    if (!selected || !proposed || !changed || !reviewing) return;
-    if (householdId && !available.some((item) => item.id === householdId)) { setError("This household is unavailable or already has a slot."); setReviewing(false); return; }
-    const updated = timestamp();
-    const nextSlot = { ...proposed, updated };
-    const oldId = selected.householdId ?? "None";
-    const nextId = nextSlot.householdId ?? "None";
-    setSlots((previous) => previous.map((slot) => slot.id === nextSlot.id ? nextSlot : slot));
-    setAudit((previous) => [{ id: `demo-${previous.length + 1}`, timestamp: updated, slotId: nextSlot.id, from: classify(selected), to: classify(nextSlot), reference: `Demo allocation · ${oldId} → ${nextId}`, event: "Allocation" }, ...previous]);
-    setReviewing(false); setError(""); setMessage(`${nextSlot.id} saved as ${classify(nextSlot)}. Demo changes are not sent to the database.`);
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin/parking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slotCode: newSlotCode }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not add the slot.");
+      setNewSlotCode("");
+      setMessage(`${result.slot.slot_code} added to the parking inventory.`);
+      await loadInventory(selectedCode);
+      selectSlot(result.slot);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not add the slot.");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  const cards = [
-    { label: "Occupied", count: counts.Occupied, detail: "Allocated", description: "Active payer", icon: Car },
-    { label: "Vacant", count: counts.Vacant, detail: "Allocated", description: "No active payer", icon: CircleAlert },
-    { label: "Unassigned", count: counts.Unassigned, detail: "Available", description: "No allocation", icon: SquareParking },
-    { label: "Total inventory", count: counts.total, detail: `${counts.percentage.toFixed(1)}%`, description: "Payment occupancy", icon: CircleCheck },
-  ];
+  async function saveAssignment() {
+    if (!selectedSlot) return;
+    setError("");
+    setMessage("");
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin/parking", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slotCode: selectedCode, householdId: assignedHouseholdId || null }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not save the assignment.");
+      setMessage(Number(result.monthlyFeeCharged) > 0
+        ? `Parking assignment saved. ${peso.format(Number(result.monthlyFeeCharged))} monthly fee added to the household balance.`
+        : "Parking assignment saved.");
+      await loadInventory(selectedCode);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the assignment.");
+      await loadInventory(selectedCode);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function saveRate() {
+    setError(""); setMessage(""); setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin/parking", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ parkingSlotMonthlyFee: Number(monthlyRate) }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not save the parking rate.");
+      setMonthlyRate(String(Number(result.parkingSlotMonthlyFee)));
+      setMessage("Monthly rate per parking space saved. Existing requests keep their quoted rate.");
+      await loadInventory(selectedCode);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the parking rate.");
+    } finally { setIsSaving(false); }
+  }
+
+  async function reviewRequest(requestId: string, approve: boolean) {
+    setError(""); setMessage(""); setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin/parking", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ parkingRequestId: requestId, approve }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not review the parking request.");
+      const request = requests.find((item) => item.id === requestId);
+      setMessage(approve
+        ? `Request approved, parking assigned, and ${peso.format(request?.total_monthly ?? 0)} monthly fee added to the household balance.`
+        : "Parking request declined.");
+      await loadInventory(selectedCode);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not review the parking request.");
+    } finally { setIsSaving(false); }
+  }
+
+  const eligibleHouseholds = households;
 
   return (
-    <main className="min-w-0 bg-[#f5f6f8] px-4 py-8 text-slate-800 sm:px-6 lg:px-9">
-      <div className="mx-auto w-full max-w-[1440px] space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-700">Community operations / October 2026</p><h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">Parking inventory &amp; vacancy audit</h1><p className="mt-2 text-sm leading-relaxed text-slate-500">Maple Court · Allocations and classifications driven by current-period payment compliance.</p></div>
-          <button type="button" className={primary} onClick={() => exportAudit(slots, audit)}><Download size={15} aria-hidden="true" /> Export occupancy audit</button>
-        </div>
-        <div className="flex flex-wrap justify-between gap-2 text-xs"><p className="flex items-center gap-2 font-medium"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-orange-500" />After payment · 18 Oct 2026, 10:42{audit.length > initialAudit.length ? " · Local demo edits" : ""}</p><p className="text-slate-500">PHP · Ledger</p></div>
-        <section aria-label="Parking summary" className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 xl:grid-cols-4">
-          {cards.map((item) => (
-            <ReportSummaryCard key={item.label} label={item.label} value={String(item.count)} detail={item.detail} detailLabel={item.description} icon={item.icon} tone="orange" />
-          ))}
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:px-9">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-700">Community operations</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Parking inventory</h1>
+            <p className="mt-2 text-sm text-slate-500">Only slots added to this inventory can be assigned to households.</p>
+          </div>
+          <button type="button" onClick={() => void loadInventory(selectedCode)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-100">
+            <RefreshCw size={15} /> Refresh
+          </button>
+        </header>
+
+        {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
+        {message && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{message}</p>}
+
+        <section className="grid gap-4 sm:grid-cols-3" aria-label="Parking summary">
+          <div className={card}><div className="flex items-center gap-3 text-slate-500"><CarFront size={18} /><span className="text-sm">Total spaces</span></div><p className="mt-3 text-3xl font-semibold">{isLoading ? "—" : slots.length}</p></div>
+          <div className={card}><div className="flex items-center gap-3 text-slate-500"><SquareParking size={18} /><span className="text-sm">Assigned</span></div><p className="mt-3 text-3xl font-semibold">{isLoading ? "—" : assignedCount}</p></div>
+          <div className={card}><div className="flex items-center gap-3 text-slate-500"><SquareParking size={18} /><span className="text-sm">Available</span></div><p className="mt-3 text-3xl font-semibold">{isLoading ? "—" : availableCount}</p></div>
         </section>
-        <section className="flex items-start gap-3 rounded-lg border-l-2 border-orange-500 bg-orange-50 p-4 text-xs"><RefreshCw size={17} className="shrink-0 text-slate-800" aria-hidden="true" /><div><h2 className="font-semibold">Automatic classification, not a manual occupancy switch</h2><p className="mt-1 leading-relaxed text-slate-600">Occupied requires an allocation and fully paid current HOA dues + parking. An allocated slot with no active payer is vacant. With no allocation and no payer, it is unassigned.</p></div></section>
-        <section className={card}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-base font-semibold text-slate-900">Slot inventory</h2><div className="flex flex-wrap gap-2"><label className="relative"><span className="sr-only">Search slots</span><Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className={`${input} w-full pl-9 sm:w-44`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search slots" /></label><button type="button" className={button} onClick={() => { setAdding(!adding); setSlotError(""); }} aria-expanded={adding}><Plus size={14} aria-hidden="true" /> Add slot</button><label><span className="sr-only">Filter classification</span><select value={filter} onChange={(event) => setFilter(event.target.value as ClassificationFilter)} className={input}>{classifications.map((status) => <option key={status} value={status}>{status === "All" ? "All classifications" : status}</option>)}</select></label></div></div>
-          {adding && <form className="mt-4 rounded-lg bg-slate-50 p-3" onSubmit={(event) => { event.preventDefault(); addSlot(); }}><label htmlFor="new-parking-id" className="block text-xs font-semibold">New slot ID</label><div className="mt-2 flex flex-wrap gap-2"><input id="new-parking-id" value={newId} onChange={(event) => { setNewId(event.target.value); setSlotError(""); }} className={`${input} max-w-full`} placeholder="P-07" maxLength={6} required /><button className={primary} type="submit">Create slot</button><button type="button" className={button} onClick={() => { setAdding(false); setSlotError(""); }}>Cancel</button></div>{slotError && <p role="alert" className="mt-2 text-xs text-red-700">{slotError}</p>}</form>}
-          <div className={tableWrap} role="region" aria-label="Slot inventory table" tabIndex={0}><table className="w-full min-w-[850px] border-collapse text-left"><thead className="bg-slate-50"><tr>{["Slot", "Household", "Active payer", "Paid through", "Compliance", "Classification", "Last updated", "Action"].map((title) => <th key={title} scope="col" className={head}>{title}</th>)}</tr></thead><tbody>{visibleSlots.map((slot) => { const household = getHousehold(slot.householdId); const status = classify(slot); return <tr key={slot.id} className="border-b border-slate-100 hover:bg-slate-50"><th scope="row" className={`${cell} whitespace-nowrap font-semibold`}>{slot.id}</th><td className={cell}>{slot.householdId ?? "None"}</td><td className={cell}>{status === "Occupied" ? household?.resident || "Unknown" : "None"}</td><td className={`${cell} whitespace-nowrap`}>{household?.paidThrough ?? "—"}</td><td className={cell}>{getCompliance(slot)}</td><td className={cell}><span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${status === "Occupied" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : status === "Vacant" ? "border-orange-200 bg-orange-50 text-orange-800" : "border-slate-200 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className={`${cell} whitespace-nowrap`}>{slot.updated}</td><td className={cell}><button type="button" className="inline-flex items-center gap-1 whitespace-nowrap font-semibold hover:text-orange-700 hover:underline focus-visible:outline-2 focus-visible:outline-orange-500" onClick={() => chooseSlot(slot)} aria-label={`${status === "Unassigned" ? "Assign" : "Review"} ${slot.id}`}>{status === "Unassigned" ? "Assign" : "Review"}<ArrowRight size={12} aria-hidden="true" /></button></td></tr>; })}{visibleSlots.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-xs text-slate-500">No slots match your search and classification.</td></tr>}</tbody></table></div>
-          <p className="mt-4 text-xs leading-relaxed text-slate-500">{counts.Occupied} occupied + {counts.Vacant} vacant + {counts.Unassigned} unassigned = {counts.total} slots · Original pending balances are due 31 Oct, not overdue as of the snapshot.</p>
+
+        <section className="grid items-start gap-5 lg:grid-cols-[minmax(300px,.7fr)_minmax(0,1.3fr)]">
+          <form onSubmit={(event) => { event.preventDefault(); void saveRate(); }} className={card}>
+            <h2 className="font-semibold">Monthly parking rate</h2>
+            <p className="mt-1 text-sm text-slate-500">Set the amount for one space. New homeowner requests use this rate.</p>
+            <label className="mt-4 block text-sm font-medium">Per space (PHP / month)
+              <div className="mt-1.5 flex items-center rounded-lg border border-slate-200 px-3"><span className="text-slate-500">₱</span><input type="number" min="0" max="1000000" step="0.01" value={monthlyRate} onChange={(event) => setMonthlyRate(event.target.value)} className="w-full bg-transparent px-2 py-2.5 text-sm outline-none" /></div>
+            </label>
+            <button type="submit" disabled={isSaving} className="mt-3 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Save rate</button>
+          </form>
+          <section className={`${card} p-0`}>
+            <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Homeowner requests</h2><p className="mt-1 text-xs text-slate-500">Approval assigns the spaces and posts the first monthly parking fee to the household balance.</p></div>
+            {requests.length ? <ul className="divide-y divide-slate-100">{requests.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-sm font-semibold">{item.households?.unit ?? "Household"} · {item.households?.resident_name ?? "Resident"}</p><p className="mt-1 text-xs text-slate-500">{item.quantity} space{item.quantity === 1 ? "" : "s"} · {peso.format(item.monthly_rate)} each / month</p><p className="mt-1 text-xs font-semibold">{peso.format(item.total_monthly)} / month · {item.status}</p></div>{item.status === "Pending" && <div className="flex gap-2"><button type="button" disabled={isSaving} onClick={() => void reviewRequest(item.id, false)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold">Decline</button><button type="button" disabled={isSaving} onClick={() => void reviewRequest(item.id, true)} className="rounded-lg bg-orange-600 px-3 py-2 text-xs font-semibold text-white">Approve, assign & charge</button></div>}</li>)}</ul> : <p className="px-5 py-8 text-center text-sm text-slate-500">No requests yet.</p>}
+          </section>
         </section>
-        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <section className={card}><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold text-slate-900">Classification audit trace</h2><label><span className="sr-only">Filter audit activities</span><select className={input} value={auditFilter} onChange={(event) => setAuditFilter(event.target.value as AuditFilter)}>{auditFilters.map((item) => <option key={item} value={item}>{item === "All" ? "All audit activities" : item}</option>)}</select></label></div><p className="mt-2 text-xs text-slate-500">Append-only in this demonstration session</p><label className="relative mt-3 block"><span className="sr-only">Search audit records</span><Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className={`${input} w-full pl-9`} value={auditSearch} onChange={(event) => setAuditSearch(event.target.value)} placeholder="Search slot, event or reference" /></label><div className={tableWrap} role="region" aria-label="Classification audit table" tabIndex={0}><table className="w-full min-w-[490px] border-collapse text-left"><thead className="bg-slate-50"><tr>{["Timestamp", "Slot / transition", "Trigger / audit reference"].map((title) => <th key={title} scope="col" className={head}>{title}</th>)}</tr></thead><tbody>{visibleAudit.map((entry) => <tr key={entry.id} className="border-b border-slate-100"><td className={`${cell} whitespace-nowrap font-semibold`}>{entry.timestamp}</td><td className={cell}>{entry.slotId} · {entry.from ?? "New"} → {entry.to}</td><td className={cell}>{entry.reference}</td></tr>)}{visibleAudit.length === 0 && <tr><td colSpan={3} className="p-6 text-center text-xs text-slate-500">No matching audit records.</td></tr>}</tbody></table></div><p className="mt-4 text-xs leading-relaxed text-slate-500">Payment exceptions in the original snapshot: A-103 and B-202. Review verified balances before changing an allocation.</p></section>
-          <section id="parking-assignment" className={`${card} scroll-mt-24`}><h2 className="text-sm font-semibold">{selected?.householdId ? "Review slot allocation" : "Assign an available slot"}</h2><div className="mt-5 flex flex-wrap justify-between gap-2 text-xs"><span className="text-slate-500">Selected slot</span><span className="font-medium">{selected ? `${selected.id} · ${classify(selected)}` : "None"}</span></div><form className="mt-5" onSubmit={(event) => { event.preventDefault(); if (reviewing) saveAssignment(); else if (changed) setReviewing(true); }}><label htmlFor="parking-household" className="block text-xs font-semibold">Household</label><select id="parking-household" className={`${input} mt-2 w-full`} value={householdId} onChange={(event) => { setHouseholdId(event.target.value); setReviewing(false); setError(""); setMessage(""); }}><option value="">{selected?.householdId ? "Remove allocation" : "Select a household"}</option>{available.map((household) => <option key={household.id} value={household.id}>{household.id}{household.resident ? ` · ${household.resident}` : ""}</option>)}</select><p className="mt-4 text-xs leading-relaxed text-slate-600">An allocation without paid current dues and parking becomes vacant, not occupied.</p>{reviewing && proposed && <div className="mt-4 rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs"><p className="font-semibold">Confirm allocation change</p><p className="mt-2">{selected?.householdId ?? "None"} → {proposed.householdId ?? "None"}</p><p className="mt-1">Result: {classify(proposed)}</p></div>}<div className="mt-4 flex flex-wrap gap-2"><button type="submit" className={reviewing ? primary : button} disabled={!changed}><ArrowRight size={14} aria-hidden="true" />{reviewing ? "Confirm assignment" : "Review assignment"}</button>{reviewing && <button type="button" className={button} onClick={() => setReviewing(false)}>Cancel</button>}</div></form>{error && <p role="alert" className="mt-3 text-xs text-red-700">{error}</p>}{message && <p role="status" className="mt-3 text-xs text-emerald-800">{message}</p>}<p className="mt-4 text-xs leading-relaxed text-slate-500">Saving an allocation never bypasses payment compliance. Demo edits reset when the page reloads.</p></section>
-        </div>
-        <section className={card}><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Parking reservation overview</h2><p className="text-xs text-slate-500">{reservations.length} demonstration records</p></div>{reservations.length === 0 ? <p className="mt-4 rounded-lg bg-slate-50 p-4 text-xs text-slate-600">No reservation records were supplied for this snapshot. Verified reservations can be displayed here after backend integration.</p> : <div className={tableWrap} role="region" aria-label="Reservations table" tabIndex={0}><table className="w-full min-w-[400px] text-left"><thead className="bg-slate-50"><tr>{["Reference", "Household", "Requested slot", "Status"].map((title) => <th scope="col" key={title} className={head}>{title}</th>)}</tr></thead><tbody>{reservations.map((item) => <tr key={item.id} className="border-b border-slate-100"><td className={cell}>{item.id}</td><td className={cell}>{item.householdId}</td><td className={cell}>{item.requestedSlot}</td><td className={cell}>{item.status}{slots.find((slot) => slot.id === item.requestedSlot)?.householdId === item.householdId ? " · Matching allocation" : slots.find((slot) => slot.id === item.requestedSlot)?.householdId ? " · Slot allocated elsewhere" : " · Slot unassigned"}</td></tr>)}</tbody></table></div>}</section>
-        <footer className="text-xs text-slate-500">SubTrack · Private community records · Demonstration data only</footer>
+
+        <section className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,.8fr)]">
+          <div className={`${card} overflow-hidden p-0`}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
+              <div><h2 className="font-semibold">Parking spaces</h2><p className="mt-1 text-xs text-slate-500">Inventory is stored in Supabase.</p></div>
+              <label className="relative"><span className="sr-only">Search parking slots</span><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search slot or resident" className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm sm:w-56" /></label>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Slot</th><th className="px-5 py-3">Household</th><th className="px-5 py-3">Resident</th><th className="px-5 py-3 text-right">Balance</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visibleSlots.map((slot) => {
+                    const homeowner = households.find((item) => item.id === slot.household_id);
+                    return <tr key={slot.id} onClick={() => selectSlot(slot)} className={`cursor-pointer hover:bg-orange-50 ${selectedCode === slot.slot_code ? "bg-orange-50" : ""}`}>
+                      <td className="px-5 py-4 font-semibold">{slot.slot_code}</td>
+                      <td className="px-5 py-4">{homeowner?.unit ?? "Available"}</td>
+                      <td className="px-5 py-4">{homeowner?.resident_name ?? "—"}</td>
+                      <td className="px-5 py-4 text-right">{homeowner ? peso.format(Number(homeowner.balance)) : "—"}</td>
+                    </tr>;
+                  })}
+                  {!isLoading && visibleSlots.length === 0 && <tr><td colSpan={4} className="px-5 py-10 text-center text-slate-500">{slots.length ? "No slots match your search." : "No parking spaces have been added yet."}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            <section className={card}>
+              <h2 className="font-semibold">Add a parking space</h2>
+              <p className="mt-1 text-sm text-slate-500">Only add spaces that physically exist in the community.</p>
+              <div className="mt-4 flex gap-2">
+                <input value={newSlotCode} onChange={(event) => setNewSlotCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addSlot(); } }} placeholder="P-07" className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2.5 text-sm" />
+                <button type="button" disabled={isSaving || !newSlotCode.trim()} onClick={() => void addSlot()} className="inline-flex items-center gap-2 rounded-lg bg-orange-600 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus size={15} /> Add</button>
+              </div>
+            </section>
+
+            <section className={card}>
+              <h2 className="font-semibold">Assign selected slot</h2>
+              {selectedSlot ? <>
+                <p className="mt-1 text-sm text-slate-500">Space <span className="font-semibold text-slate-800">{selectedSlot.slot_code}</span></p>
+                <label className="mt-4 block text-sm font-medium">Household
+                  <select value={assignedHouseholdId} onChange={(event) => setAssignedHouseholdId(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm">
+                    <option value="">Leave unassigned</option>
+                    {eligibleHouseholds.map((household) => <option key={household.id} value={household.id}>{household.unit} · {household.resident_name}</option>)}
+                  </select>
+                </label>
+                {!eligibleHouseholds.length && <p className="mt-2 text-xs text-amber-700">Every household already has a space assigned.</p>}
+                <button type="button" disabled={isSaving || !selectedCode} onClick={() => void saveAssignment()} className="mt-4 w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{isSaving ? "Saving…" : "Save assignment"}</button>
+              </> : <p className="mt-2 text-sm text-slate-500">Select a slot to assign it.</p>}
+            </section>
+          </div>
+        </section>
       </div>
     </main>
   );
 }
-
-export default function AdminParkingPage() {
-  return (
-    <div className="min-h-screen bg-[#f5f6f8] text-slate-900">
-      
-      <div className="min-w-0 flex-1">
-        <header className="flex min-h-[68px] flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3 sm:px-8 lg:sticky lg:top-0 lg:z-10">
-          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
-            <span className="font-medium text-slate-700">SubTrack</span>
-            <ChevronRight size={14} aria-hidden="true" />
-            <span>Administration</span>
-            <ChevronRight size={14} aria-hidden="true" />
-            <span className="font-semibold text-slate-800">Parking inventory</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5">
-              Demonstration data
-            </span>
-            <span title="Demo records only">
-              <CircleHelp size={17} aria-hidden="true" />
-              <span className="sr-only">Demo records only</span>
-            </span>
-          </div>
-        </header>
-        <ParkingInventoryDashboard />
-      </div>
-    </div>
-  );
-}
-
-
-
-

@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useHomeownerAccount } from "../homeowner/components/homeowner-account-provider";
 import {
   ArrowLeft, ArrowRight, Banknote, Check, CheckCircle2, Clock3, CreditCard,
   LockKeyhole, QrCode,
@@ -11,29 +12,12 @@ import {
 type Assessment = {
   id: string;
   name: string;
-  dueDate: string;
   amount: number;
   detail: string;
+  ledgerStatus?: string;
 };
 
 type PaymentMethod = "qr" | "card" | "bank";
-
-const assessments: Assessment[] = [
-  {
-    id: "hoa-dues",
-    name: "October HOA dues",
-    dueDate: "31 Oct 2026",
-    amount: 100,
-    detail: "Monthly community assessment",
-  },
-  {
-    id: "parking",
-    name: "October parking · P-01",
-    dueDate: "31 Oct 2026",
-    amount: 20,
-    detail: "Assigned resident parking",
-  },
-];
 
 const paymentMethods: {
   id: PaymentMethod;
@@ -128,18 +112,91 @@ function DemoQrCode() {
   );
 }
 
+function getUnpaidLedgerCharges(transactions: ReturnType<typeof useHomeownerAccount>["transactions"]): Assessment[] {
+  const entries = [...transactions].sort(
+    (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
+  );
+  const charges: { transaction: (typeof entries)[number]; remaining: number }[] = [];
+
+  for (const transaction of entries) {
+    if (transaction.entryType === "Charge") {
+      charges.push({ transaction, remaining: transaction.amount });
+      continue;
+    }
+
+    let credit = transaction.amount;
+    for (const charge of charges) {
+      if (credit <= 0) break;
+      const applied = Math.min(charge.remaining, credit);
+      charge.remaining -= applied;
+      credit -= applied;
+    }
+  }
+
+  return charges
+    .filter(({ remaining }) => remaining > 0.005)
+    .map(({ transaction, remaining }) => ({
+      id: `ledger-${transaction.id}`,
+      name: transaction.description,
+      amount: remaining,
+      detail: [transaction.period, transaction.dueDate ? `Due ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${transaction.dueDate}T00:00:00Z`))}` : ""].filter(Boolean).join(" · ") || "Posted household charge",
+      ledgerStatus: "Posted",
+    }));
+}
+
 export default function PaymentCheckoutCard({
   selectedAssessmentIds,
+  parkingRequestId,
 }: {
   selectedAssessmentIds?: string[];
+  parkingRequestId?: string;
 }) {
   const router = useRouter();
+  const { homeowner, monthlyAssociationFee, transactions, loading: isLoadingAccount, error: accountError } = useHomeownerAccount();
+  const [parkingAssessment, setParkingAssessment] = useState<Assessment | null>(null);
+  const [parkingError, setParkingError] = useState("");
+  useEffect(() => {
+    if (!parkingRequestId) return;
+    let active = true;
+    fetch("/api/homeowner/parking", { cache: "no-store" }).then(async (response) => {
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not load the parking request.");
+      const request = (result.requests ?? []).find((item: { id: string }) => item.id === parkingRequestId);
+      if (!request || request.status !== "Approved") throw new Error("This parking request must be approved before checkout.");
+      return {
+        id: `parking-${request.id}`,
+        name: `Parking · ${request.quantity} space${request.quantity === 1 ? "" : "s"} (monthly)`,
+        amount: Number(request.total_monthly),
+        detail: `${peso.format(Number(request.monthly_rate))} per space × ${request.quantity}. Demonstration checkout only.`,
+      } as Assessment;
+    }).then((assessment) => {
+      if (active) setParkingAssessment(assessment);
+    }).catch((cause: unknown) => {
+      if (active) setParkingError(cause instanceof Error ? cause.message : "Could not load the parking request.");
+    });
+    return () => { active = false; };
+  }, [parkingRequestId]);
+  const ledgerAssessments = getUnpaidLedgerCharges(transactions);
+  const hasCurrentMonthAssociationCharge = transactions.some((transaction) =>
+    transaction.entryType === "Charge"
+    && transaction.description.toLowerCase().includes("association")
+    && transaction.period === new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit" }).format(new Date()),
+  );
+  const assessments: Assessment[] = [
+    ...ledgerAssessments,
+    ...(!hasCurrentMonthAssociationCharge && monthlyAssociationFee !== null ? [{
+      id: "hoa-dues",
+      name: "Monthly association fee",
+      amount: monthlyAssociationFee,
+      detail: "Shared fee set by the administrator; not yet posted to your ledger",
+      ledgerStatus: "Not posted",
+    }] : []),
+    ...(parkingAssessment ? [{ ...parkingAssessment, ledgerStatus: "Approved request" }] : []),
+  ];
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     selectedAssessmentIds === undefined
       ? assessments.map((assessment) => assessment.id)
-      : assessments
-          .filter((assessment) => selectedAssessmentIds.includes(assessment.id))
-          .map((assessment) => assessment.id),
+      : selectedAssessmentIds,
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("qr");
   const [hasReviewed, setHasReviewed] = useState(false);
@@ -147,14 +204,14 @@ export default function PaymentCheckoutCard({
 
   const selectedAssessments = useMemo(
     () => assessments.filter((assessment) => selectedIds.includes(assessment.id)),
-    [selectedIds],
+    [assessments, selectedIds],
   );
   const total = useMemo(
     () => selectedAssessments.reduce((sum, assessment) => sum + assessment.amount, 0),
     [selectedAssessments],
   );
-  const outstandingBalance = assessments.reduce((sum, assessment) => sum + assessment.amount, 0);
-  const canSubmit = selectedAssessments.length > 0 && hasReviewed && !isSubmitting;
+  const recordedBalance = Number(homeowner?.balance ?? 0);
+  const canSubmit = !!homeowner && !isLoadingAccount && selectedAssessments.length > 0 && total > 0 && hasReviewed && !isSubmitting;
 
   function toggleAssessment(id: string) {
     setSelectedIds((current) =>
@@ -177,8 +234,8 @@ export default function PaymentCheckoutCard({
       receipt,
       assessments: selectedAssessments.map((assessment) => assessment.name).join(", "),
       date: transactionDate,
-      homeowner: "Adrian Lleva",
-      household: "A-101",
+      homeowner: homeowner?.name ?? "Homeowner",
+      household: homeowner?.unit ?? "",
       status: "Completed · Simulation",
     });
 
@@ -198,7 +255,7 @@ export default function PaymentCheckoutCard({
           </div>
           <div className="flex items-center gap-2 text-[11px] text-neutral-500">
             <span className="rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-800">
-              Demonstration data
+              Shared fee from Supabase
             </span>
             <LockKeyhole className="ml-1" size={13} />
             <span className="hidden sm:inline">Secure session</span>
@@ -206,6 +263,7 @@ export default function PaymentCheckoutCard({
         </header>
 
         <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8 sm:py-10">
+          {(accountError || parkingError) && <p role="alert" className="mb-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{accountError || parkingError}</p>}
           <Link
             className="mb-6 inline-flex items-center gap-2 text-xs font-medium text-neutral-500 transition hover:text-neutral-900"
             href="/homeowner/statement-of-account"
@@ -216,20 +274,20 @@ export default function PaymentCheckoutCard({
 
           <div className="mb-7">
             <p className="text-[10px] font-medium uppercase tracking-wide text-neutral-500">
-              Household A-101 / October 2026
+              Household {homeowner?.unit ?? "—"} / {new Intl.DateTimeFormat("en-PH", { month: "long", year: "numeric" }).format(new Date())}
             </p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-[30px]">
               Review your payment
             </h1>
             <p className="mt-2 text-sm text-neutral-500">
-              Review your outstanding assessments before confirming a simulated payment.
+              Review posted account charges and shared assessments in simulated checkout.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
               <span className="inline-flex items-center gap-2 font-medium text-neutral-700">
                 <span className="h-2 w-2 rounded-full bg-amber-500" />
-                Before payment · 09 Nov 2026
+                Simulated checkout · {new Intl.DateTimeFormat("en-PH", { dateStyle: "medium" }).format(new Date())}
               </span>
-              <span>PHP · Ledger SOA-A101-202610</span>
+              <span>PHP · Ledger SOA-{homeowner?.unit ?? "HOUSEHOLD"}-202610</span>
             </div>
           </div>
 
@@ -251,11 +309,15 @@ export default function PaymentCheckoutCard({
                 <div className="hidden grid-cols-[32px_minmax(0,1fr)_100px_90px] rounded-lg bg-neutral-50 px-3 py-3 text-[10px] font-semibold uppercase tracking-wide text-neutral-500 sm:grid">
                   <span>Select</span>
                   <span>Assessment</span>
-                  <span>Due date</span>
+                  <span>Ledger status</span>
                   <span className="text-right">Amount</span>
                 </div>
                 <div className="divide-y divide-neutral-100">
-                  {assessments.map((assessment) => {
+                  {assessments.length === 0 ? (
+                    <p className="px-3 py-6 text-center text-xs text-neutral-500">
+                      {isLoadingAccount ? "Loading your bills…" : "No unpaid bills or scheduled assessments are available for this account."}
+                    </p>
+                  ) : assessments.map((assessment) => {
                     const isSelected = selectedIds.includes(assessment.id);
 
                     return (
@@ -273,18 +335,14 @@ export default function PaymentCheckoutCard({
                           <span className="block text-xs font-medium text-neutral-800">
                             {assessment.name}
                           </span>
-                          <span className="mt-1 block text-[10px] text-neutral-500 sm:hidden">
-                            Due {assessment.dueDate}
-                          </span>
+                          <span className="mt-1 block text-[10px] text-neutral-500 sm:hidden">{assessment.ledgerStatus} · {assessment.detail}</span>
                           <span className="mt-1 hidden text-[10px] text-neutral-500 sm:block">
                             {assessment.detail}
                           </span>
                         </span>
-                        <span className="hidden text-xs text-neutral-600 sm:block">
-                          {assessment.dueDate}
-                        </span>
+                        <span className="hidden text-xs text-neutral-600 sm:block">{assessment.ledgerStatus}</span>
                         <span className="text-right text-xs font-medium">
-                          {peso.format(assessment.amount)}
+                          {assessment.id === "hoa-dues" && monthlyAssociationFee === null ? "—" : peso.format(assessment.amount)}
                         </span>
                       </label>
                     );
@@ -294,9 +352,7 @@ export default function PaymentCheckoutCard({
                   <span className="text-neutral-500">Selected amount</span>
                   <span className="font-semibold">{peso.format(total)}</span>
                 </div>
-                <p className="mt-3 text-[11px] leading-relaxed text-neutral-500">
-                  Parking eligibility is renewed when the parking assessment is paid.
-                </p>
+                <p className="mt-3 text-[11px] leading-relaxed text-neutral-500">This amount is a simulated assessment review. It does not post a charge or payment to Supabase.</p>
               </section>
 
               <section className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm sm:p-6">
@@ -396,14 +452,14 @@ export default function PaymentCheckoutCard({
               <p className="mt-5 text-[10px] font-medium uppercase tracking-wide text-neutral-500">
                 Paying for
               </p>
-              <p className="mt-1 text-sm font-semibold">Adrian Lleva · A-101</p>
-              <p className="mt-1 text-[11px] text-neutral-500">SOA-A101-202610</p>
+              <p className="mt-1 text-sm font-semibold">{homeowner?.name ?? "Homeowner"} · {homeowner?.unit ?? "—"}</p>
+              <p className="mt-1 text-[11px] text-neutral-500">Current household account</p>
 
               <div className="my-5 border-t border-neutral-100" />
               <dl className="space-y-4 text-xs">
                 <div className="flex justify-between gap-3 text-neutral-500">
-                  <dt>Current balance</dt>
-                  <dd className="font-medium text-neutral-800">{peso.format(outstandingBalance)}</dd>
+                  <dt>Recorded account balance</dt>
+                  <dd className="font-medium text-neutral-800">{homeowner ? peso.format(recordedBalance) : "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-3 text-neutral-500">
                   <dt>Selected assessments</dt>
@@ -421,10 +477,8 @@ export default function PaymentCheckoutCard({
                 <span className="text-xl font-bold tracking-tight">{peso.format(total)}</span>
               </div>
               <div className="mt-3 flex justify-between text-[11px] text-neutral-500">
-                <span>Balance after payment</span>
-                <span className="font-medium text-neutral-700">
-                  {peso.format(Math.max(0, outstandingBalance - total))}
-                </span>
+                <span>Estimated payment total</span>
+                <span className="font-medium text-neutral-700">{peso.format(total)}</span>
               </div>
 
               <div className="mt-5 rounded-xl bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-950">
