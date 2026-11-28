@@ -23,7 +23,7 @@ type HouseholdRow = {
   contact: string;
   balance: number;
   status: string;
-  slot: string;
+  slots: string[];
 };
 
 export default function HouseholdDirectory() {
@@ -75,6 +75,7 @@ export default function HouseholdDirectory() {
           balance: number | string;
           status: string;
           parking_slot: string | null;
+          parking_slots?: string[];
         }) => ({
           id: item.id,
           unit: item.unit,
@@ -83,7 +84,7 @@ export default function HouseholdDirectory() {
           contact: item.email,
           balance: Number(item.balance),
           status: item.status,
-          slot: item.parking_slot ?? "—",
+          slots: item.parking_slots?.length ? item.parking_slots : item.parking_slot ? [item.parking_slot] : [],
         }));
 
         setHouseholds(databaseHouseholds);
@@ -108,7 +109,8 @@ export default function HouseholdDirectory() {
     const matchesSearch = 
       row.unit.toLowerCase().includes(searchQuery.toLowerCase()) ||
       row.resident.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      row.contact.toLowerCase().includes(searchQuery.toLowerCase());
+      row.contact.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      row.slots.some((slot) => slot.toLowerCase().includes(searchQuery.toLowerCase()));
     
     const matchesStatus = statusFilter === 'All statuses' || row.status === statusFilter;
     
@@ -308,7 +310,7 @@ return (
                           <td className="px-6 py-4 text-gray-600">{row.contact}</td>
                           <td className="px-6 py-4 font-bold">₱{row.balance.toFixed(2)}</td>
                           <td className="px-6 py-4">{row.status}</td>
-                          <td className="px-6 py-4">{row.slot}</td>
+                          <td className="px-6 py-4">{row.slots.length ? row.slots.join(", ") : "—"}</td>
                         </tr>
                       ))
                     ) : (

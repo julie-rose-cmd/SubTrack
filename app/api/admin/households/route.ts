@@ -34,7 +34,26 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json({ households: data });
+    const { data: parkingSlots, error: parkingSlotsError } = await supabase
+      .from("parking_slots")
+      .select("household_id,slot_code")
+      .eq("is_active", true)
+      .not("household_id", "is", null)
+      .order("slot_code");
+    if (parkingSlotsError) {
+      console.error("Household parking assignments query failed:", parkingSlotsError);
+      return NextResponse.json({ error: "Could not load household parking assignments." }, { status: 500 });
+    }
+    const slotsByHousehold = new Map<string, string[]>();
+    for (const slot of parkingSlots ?? []) {
+      if (!slot.household_id) continue;
+      slotsByHousehold.set(slot.household_id, [...(slotsByHousehold.get(slot.household_id) ?? []), slot.slot_code]);
+    }
+
+    return NextResponse.json({ households: data.map((household) => ({
+      ...household,
+      parking_slots: slotsByHousehold.get(household.id) ?? (household.parking_slot ? [household.parking_slot] : []),
+    })) });
   } catch (error) {
     console.error("Household list setup failed:", error);
     const message = error instanceof Error ? error.message : "Unknown Supabase configuration error.";

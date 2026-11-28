@@ -8,20 +8,74 @@ export async function GET() {
 
   try {
     const supabase = createSupabaseAdminClient();
-    const [{ data: slots, error: slotsError }, { data: households, error: householdsError }, { data: requests, error: requestsError }, { data: settings, error: settingsError }] = await Promise.all([
+    const [{ data: slots, error: slotsError }, { data: households, error: householdsError }, { data: requests, error: requestsError }, { data: releaseRequests, error: releaseRequestsError }, { data: settings, error: settingsError }] = await Promise.all([
       supabase.from("parking_slots").select("id, slot_code, household_id, updated_at, is_active").eq("is_active", true).order("slot_code"),
       supabase.from("households").select("id, unit, resident_name, email, balance, status, parking_slot").order("unit"),
       supabase.from("parking_requests").select("id,household_id,quantity,monthly_rate,total_monthly,status,created_at,households(unit,resident_name)").order("created_at", { ascending: false }),
+      supabase.from("parking_release_requests").select("id,household_id,parking_slot_id,status,created_at,parking_slots(slot_code),households(unit,resident_name)").order("created_at", { ascending: false }),
       supabase.from("community_settings").select("parking_slot_monthly_fee").eq("id", 1).single(),
     ]);
 
-    if (slotsError || householdsError || requestsError || settingsError) {
-      const error = slotsError ?? householdsError ?? requestsError ?? settingsError;
+    if (slotsError || householdsError || requestsError || releaseRequestsError || settingsError) {
+      const error = slotsError ?? householdsError ?? requestsError ?? releaseRequestsError ?? settingsError;
       console.error("Parking inventory query failed:", error);
-      return NextResponse.json({ error: "Could not load parking inventory. Apply the community locations migration." }, { status: 500 });
+      return NextResponse.json({ error: "Could not load parking inventory. Apply all parking migrations, including the latest release-request migration." }, { status: 500 });
     }
 
-    return NextResponse.json({ slots, households, requests, parkingSlotMonthlyFee: Number(settings.parking_slot_monthly_fee) });
+    const { data: ledger, error: ledgerError } = await supabase
+      .from("household_ledger_entries")
+      .select("id,household_id,entry_type,description,amount,created_at,source_parking_request_id,source_parking_slot_id,receipt_details")
+      .order("created_at", { ascending: true });
+    if (ledgerError) throw ledgerError;
+    const assignedByHousehold = new Map<string, string[]>();
+    const householdBySlot = new Map<string, string>();
+    for (const slot of slots ?? []) if (slot.household_id) {
+      assignedByHousehold.set(slot.household_id, [...(assignedByHousehold.get(slot.household_id) ?? []), slot.id]);
+      householdBySlot.set(slot.id, slot.household_id);
+    }
+    const requestIds = [...new Set((ledger ?? []).map((entry) => entry.source_parking_request_id).filter((id): id is string => Boolean(id)))];
+    const requestQuantities = new Map<string, number>();
+    if (requestIds.length) {
+      const { data: sourceRequests, error: sourceRequestError } = await supabase.from("parking_requests").select("id,quantity").in("id", requestIds);
+      if (sourceRequestError) throw sourceRequestError;
+      for (const item of sourceRequests ?? []) requestQuantities.set(item.id, Number(item.quantity));
+    }
+    const outstandingBySlot = new Map<string, number>();
+    const chargeBalances: { householdId: string; description: string; amount: number; slotIds: string[] }[] = [];
+    for (const entry of ledger ?? []) {
+      if (entry.entry_type === "Charge") {
+        const slotIds = entry.source_parking_slot_id
+          ? householdBySlot.get(entry.source_parking_slot_id) === entry.household_id ? [entry.source_parking_slot_id] : []
+          : entry.source_parking_request_id
+            ? (assignedByHousehold.get(entry.household_id) ?? []).slice(0, requestQuantities.get(entry.source_parking_request_id) ?? 0)
+            : [];
+        chargeBalances.push({ householdId: entry.household_id, description: entry.description, amount: Number(entry.amount), slotIds });
+      } else {
+        let credit = Number(entry.amount);
+        const receiptAssessments: unknown = entry.receipt_details?.assessments;
+        const selectedNames = entry.entry_type === "Payment" && Array.isArray(receiptAssessments)
+          ? receiptAssessments.filter((name: unknown): name is string => typeof name === "string")
+          : [];
+        const householdCharges = chargeBalances.filter((charge) => charge.householdId === entry.household_id);
+        const matchedCharges = selectedNames.length
+          ? householdCharges.filter((charge) => selectedNames.some((name: string) => name === charge.description))
+          : [];
+        const targetedCharges = matchedCharges.length ? matchedCharges : householdCharges;
+        for (const charge of targetedCharges) {
+          if (credit <= 0) break;
+          const applied = Math.min(charge.amount, credit);
+          charge.amount -= applied;
+          credit -= applied;
+        }
+      }
+    }
+    for (const charge of chargeBalances) {
+      if (!charge.slotIds.length || charge.amount <= 0) continue;
+      const share = charge.amount / charge.slotIds.length;
+      for (const slotId of charge.slotIds) outstandingBySlot.set(slotId, (outstandingBySlot.get(slotId) ?? 0) + share);
+    }
+
+    return NextResponse.json({ slots, households, requests, releaseRequests, parkingBalances: Object.fromEntries(outstandingBySlot), parkingSlotMonthlyFee: Number(settings.parking_slot_monthly_fee) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Supabase is not configured.";
     return NextResponse.json({ error: message }, { status: 503 });
@@ -62,7 +116,7 @@ export async function PATCH(request: Request) {
   const authorization = await requireAdmin();
   if (!authorization.ok) return authorization.response;
 
-  let body: { slotCode?: unknown; householdId?: unknown; parkingSlotMonthlyFee?: unknown; parkingRequestId?: unknown; approve?: unknown };
+  let body: { slotCode?: unknown; householdId?: unknown; parkingSlotMonthlyFee?: unknown; parkingRequestId?: unknown; releaseRequestId?: unknown; approve?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -85,6 +139,11 @@ export async function PATCH(request: Request) {
     if (typeof body.parkingRequestId === "string" && typeof body.approve === "boolean") {
       const { error } = await supabase.rpc("review_parking_request", { p_request_id: body.parkingRequestId, p_approve: body.approve, p_actor_id: authorization.user.id });
       if (error) return NextResponse.json({ error: error.message || "Could not review the parking request." }, { status: 409 });
+      return NextResponse.json({ success: true });
+    }
+    if (typeof body.releaseRequestId === "string" && typeof body.approve === "boolean") {
+      const { error } = await supabase.rpc("review_parking_release", { p_request_id: body.releaseRequestId, p_approve: body.approve, p_actor_id: authorization.user.id });
+      if (error) return NextResponse.json({ error: error.message || "Could not review the release request." }, { status: 409 });
       return NextResponse.json({ success: true });
     }
     if (!slotCode || householdId === undefined) {

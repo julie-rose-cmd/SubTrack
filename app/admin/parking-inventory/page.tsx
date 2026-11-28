@@ -18,6 +18,15 @@ type ParkingSlot = {
   household_id: string | null;
   updated_at: string;
 };
+type ParkingReleaseRequest = {
+  id: string;
+  household_id: string;
+  parking_slot_id: string;
+  status: "Pending" | "Approved" | "Declined";
+  created_at: string;
+  parking_slots: { slot_code: string } | null;
+  households: { unit: string; resident_name: string } | null;
+};
 
 type ParkingRequest = {
   id: string;
@@ -38,6 +47,8 @@ export default function ParkingInventoryPage() {
   const [slots, setSlots] = useState<ParkingSlot[]>([]);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [requests, setRequests] = useState<ParkingRequest[]>([]);
+  const [releaseRequests, setReleaseRequests] = useState<ParkingReleaseRequest[]>([]);
+  const [parkingBalances, setParkingBalances] = useState<Record<string, number>>({});
   const [monthlyRate, setMonthlyRate] = useState("0");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -64,6 +75,8 @@ export default function ParkingInventoryPage() {
       setSlots(inventory);
       setHouseholds((result.households ?? []) as Household[]);
       setRequests((result.requests ?? []).map((item: ParkingRequest) => ({ ...item, quantity: Number(item.quantity), monthly_rate: Number(item.monthly_rate), total_monthly: Number(item.total_monthly) })));
+      setReleaseRequests((result.releaseRequests ?? []) as ParkingReleaseRequest[]);
+      setParkingBalances(Object.fromEntries(Object.entries(result.parkingBalances ?? {}).map(([id, amount]) => [id, Number(amount)])));
       setMonthlyRate(String(Number(result.parkingSlotMonthlyFee ?? 0)));
       const selected = inventory.find((slot) => slot.slot_code === preferredCode) ?? inventory[0];
       setSelectedCode(selected?.slot_code ?? "");
@@ -175,6 +188,19 @@ export default function ParkingInventoryPage() {
     } finally { setIsSaving(false); }
   }
 
+  async function reviewReleaseRequest(requestId: string, approve: boolean) {
+    setError(""); setMessage(""); setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin/parking", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ releaseRequestId: requestId, approve }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not review the release request.");
+      setMessage(approve ? "Parking space released and made available." : "Release request declined.");
+      await loadInventory(selectedCode);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not review the release request.");
+    } finally { setIsSaving(false); }
+  }
+
   const eligibleHouseholds = households;
 
   return (
@@ -215,6 +241,11 @@ export default function ParkingInventoryPage() {
           </section>
         </section>
 
+        <section className={`${card} p-0`}>
+          <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Parking release requests</h2><p className="mt-1 text-xs text-slate-500">Approving a release makes the space available for reassignment. Charges already posted remain on the household account.</p></div>
+          {releaseRequests.length ? <ul className="divide-y divide-slate-100">{releaseRequests.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-sm font-semibold">{item.households?.unit ?? "Household"} · {item.households?.resident_name ?? "Resident"}</p><p className="mt-1 text-xs text-slate-500">Space {item.parking_slots?.slot_code ?? "—"} · Requested {new Date(item.created_at).toLocaleDateString("en-PH")}</p><p className="mt-1 text-xs font-semibold">{item.status}</p></div>{item.status === "Pending" && <div className="flex gap-2"><button type="button" disabled={isSaving} onClick={() => void reviewReleaseRequest(item.id, false)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold">Decline</button><button type="button" disabled={isSaving} onClick={() => void reviewReleaseRequest(item.id, true)} className="rounded-lg bg-orange-600 px-3 py-2 text-xs font-semibold text-white">Approve release</button></div>}</li>)}</ul> : <p className="px-5 py-8 text-center text-sm text-slate-500">No release requests yet.</p>}
+        </section>
+
         <section className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,.8fr)]">
           <div className={`${card} overflow-hidden p-0`}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
@@ -223,7 +254,7 @@ export default function ParkingInventoryPage() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[520px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Slot</th><th className="px-5 py-3">Household</th><th className="px-5 py-3">Resident</th><th className="px-5 py-3 text-right">Balance</th></tr></thead>
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Slot</th><th className="px-5 py-3">Household</th><th className="px-5 py-3">Resident</th><th className="px-5 py-3 text-right">Space balance</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibleSlots.map((slot) => {
                     const homeowner = households.find((item) => item.id === slot.household_id);
@@ -231,7 +262,7 @@ export default function ParkingInventoryPage() {
                       <td className="px-5 py-4 font-semibold">{slot.slot_code}</td>
                       <td className="px-5 py-4">{homeowner?.unit ?? "Available"}</td>
                       <td className="px-5 py-4">{homeowner?.resident_name ?? "—"}</td>
-                      <td className="px-5 py-4 text-right">{homeowner ? peso.format(Number(homeowner.balance)) : "—"}</td>
+                      <td className="px-5 py-4 text-right">{homeowner ? peso.format(parkingBalances[slot.id] ?? 0) : "—"}</td>
                     </tr>;
                   })}
                   {!isLoading && visibleSlots.length === 0 && <tr><td colSpan={4} className="px-5 py-10 text-center text-slate-500">{slots.length ? "No slots match your search." : "No parking spaces have been added yet."}</td></tr>}

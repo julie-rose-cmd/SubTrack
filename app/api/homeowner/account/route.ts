@@ -69,16 +69,27 @@ export async function GET() {
     const chronologicalEntries = [...(ledgerEntries ?? [])].sort(
       (left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime(),
     );
-    const unpaidCharges: { id: string; remaining: number }[] = [];
+    const unpaidCharges: { id: string; description: string; remaining: number }[] = [];
     const chargePaidAmounts = new Map<string, number>();
     for (const entry of chronologicalEntries) {
       if (entry.entry_type === "Charge") {
-        unpaidCharges.push({ id: entry.id, remaining: Number(entry.amount) });
+        unpaidCharges.push({ id: entry.id, description: entry.description, remaining: Number(entry.amount) });
         chargePaidAmounts.set(entry.id, 0);
         continue;
       }
       let credit = Number(entry.amount);
-      for (const charge of unpaidCharges) {
+      const receiptAssessments: unknown = entry.receipt_details?.assessments;
+      const selectedNames = entry.entry_type === "Payment" && Array.isArray(receiptAssessments)
+        ? receiptAssessments.filter((name: unknown): name is string => typeof name === "string")
+        : [];
+      // Checkout records which bills a payment was for. Apply it to those charges
+      // first so a fully paid selected bill isn't incorrectly labeled partial
+      // because an older, unrelated charge appeared earlier in the ledger.
+      const matchedCharges = selectedNames.length
+        ? unpaidCharges.filter((charge) => selectedNames.some((name: string) => name === charge.description))
+        : [];
+      const targetedCharges = matchedCharges.length ? matchedCharges : unpaidCharges;
+      for (const charge of targetedCharges) {
         if (credit <= 0) break;
         const applied = Math.min(charge.remaining, credit);
         charge.remaining -= applied;
