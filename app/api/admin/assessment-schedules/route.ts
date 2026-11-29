@@ -3,6 +3,7 @@ import { requireAdmin } from "../../../../lib/require-admin";
 import { createSupabaseAdminClient } from "../../../../lib/supabase-admin";
 
 type ScheduleInput = {
+  action?: unknown;
   id?: unknown;
   title?: unknown;
   description?: unknown;
@@ -71,6 +72,24 @@ export async function PATCH(request: Request) {
   let body: ScheduleInput;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
   if (typeof body.id !== "string") return NextResponse.json({ error: "Assessment ID is required." }, { status: 400 });
+
+  if (body.action === "archive" || body.action === "restore") {
+    try {
+      const supabase = createSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from("assessment_schedules")
+        .update({ is_active: body.action === "restore", updated_at: new Date().toISOString() })
+        .eq("id", body.id)
+        .select("id,is_active")
+        .single();
+      if (error) throw error;
+      return NextResponse.json({ schedule: data });
+    } catch (error) {
+      console.error("Assessment schedule archive failed:", error);
+      return NextResponse.json({ error: "Could not update this assessment schedule." }, { status: 500 });
+    }
+  }
+
   const parsed = parseSchedule(body);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   try {
@@ -87,5 +106,42 @@ export async function PATCH(request: Request) {
   } catch (error) {
     console.error("Assessment schedule update failed:", error);
     return NextResponse.json({ error: "Could not update this assessment schedule." }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const authorization = await requireAdmin();
+  if (!authorization.ok) return authorization.response;
+  let body: { id?: unknown };
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
+  if (typeof body.id !== "string") return NextResponse.json({ error: "Assessment ID is required." }, { status: 400 });
+
+  try {
+    const supabase = createSupabaseAdminClient();
+    const { data: schedule, error: scheduleError } = await supabase
+      .from("assessment_schedules")
+      .select("id,title")
+      .eq("id", body.id)
+      .single();
+    if (scheduleError) throw scheduleError;
+    if (schedule.title.trim().toLowerCase() === "monthly association fee") {
+      return NextResponse.json({ error: "The Monthly Association Fee is tied to the shared community rate. Archive it instead of deleting it." }, { status: 409 });
+    }
+
+    const { count, error: ledgerError } = await supabase
+      .from("household_ledger_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("schedule_id", body.id);
+    if (ledgerError) throw ledgerError;
+    if ((count ?? 0) > 0) {
+      return NextResponse.json({ error: "This schedule has posted ledger entries. Archive it to preserve its financial history." }, { status: 409 });
+    }
+
+    const { error } = await supabase.from("assessment_schedules").delete().eq("id", body.id);
+    if (error) throw error;
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Assessment schedule delete failed:", error);
+    return NextResponse.json({ error: "Could not delete this assessment schedule." }, { status: 500 });
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { CalendarDays, ChevronRight, CircleHelp, Plus, Save } from "lucide-react";
+import { Archive, CalendarDays, ChevronRight, CircleHelp, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 
 type Schedule = {
   id: string;
@@ -67,7 +67,7 @@ export function AssessmentSchedulesContent() {
           amount: Number(draft.amount),
           billingPeriod: draft.billing_period,
           dueDate: draft.due_date,
-          isActive: true,
+          isActive: editingId ? schedules.find((schedule) => schedule.id === editingId)?.is_active ?? true : true,
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -106,6 +106,55 @@ export function AssessmentSchedulesContent() {
     }
   }
 
+  async function setScheduleArchived(schedule: Schedule, archive: boolean) {
+    const action = archive ? "archive" : "restore";
+    if (archive && !window.confirm(`Archive “${schedule.title}”? Homeowners will no longer see it as an active assessment. Posted ledger history will remain.`)) return;
+    setIsSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/assessment-schedules", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: schedule.id, action }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? `Could not ${action} this assessment.`);
+      setMessage(archive ? `“${schedule.title}” was archived. Its posted ledger history is preserved.` : `“${schedule.title}” is active again.`);
+      await loadSchedules();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `Could not ${action} this assessment.`);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function deleteSchedule(schedule: Schedule) {
+    if (!window.confirm(`Permanently delete “${schedule.title}”? This is only allowed when no ledger entries are attached. Archive the schedule to preserve its history.`)) return;
+    setIsSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/assessment-schedules", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: schedule.id }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not delete this assessment.");
+      if (editingId === schedule.id) {
+        setEditingId(null);
+        setDraft(emptyDraft);
+      }
+      setMessage(`“${schedule.title}” was deleted.`);
+      await loadSchedules();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete this assessment.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#f7f8fa] text-slate-900">
       <header className="sticky top-0 z-10 flex h-[68px] items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur-md sm:px-8">
@@ -121,12 +170,12 @@ export function AssessmentSchedulesContent() {
 
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(320px,.8fr)]">
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Scheduled assessments</h2><p className="mt-1 text-xs text-slate-500">Active schedules appear in each homeowner account.</p></div>
+            <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Assessment schedules</h2><p className="mt-1 text-xs text-slate-500">Active schedules appear in homeowner accounts. Archive old schedules to retain their posted financial history.</p></div>
             <div className="divide-y divide-slate-100">
               {isLoading ? <p className="px-5 py-10 text-center text-sm text-slate-500">Loading schedules…</p> : schedules.length ? schedules.map((item) => (
                 <article key={item.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
-                  <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{item.title}</h3><span className="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-800">{item.billing_period}</span></div><p className="mt-1 text-sm text-slate-600">{item.description}</p><p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500"><CalendarDays size={14} />{item.due_date ? `Next due ${new Intl.DateTimeFormat("en-PH", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${item.due_date}T00:00:00Z`))}` : "Next due date not set"}</p></div>
-                  <div className="flex flex-wrap items-center gap-2"><p className="mr-1 font-semibold tabular-nums">{peso.format(item.amount)}</p><button type="button" onClick={() => void postAssessment(item)} disabled={postingId !== null || !item.is_active} className="rounded-lg bg-orange-600 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50">{postingId === item.id ? "Posting…" : "Post this period"}</button><button type="button" onClick={() => startEdit(item)} disabled={postingId !== null} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">Edit</button></div>
+                  <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{item.title}</h3><span className="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-800">{item.billing_period}</span><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.is_active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{item.is_active ? "Active" : "Archived"}</span></div><p className="mt-1 text-sm text-slate-600">{item.description}</p><p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500"><CalendarDays size={14} />{item.due_date ? `Next due ${new Intl.DateTimeFormat("en-PH", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${item.due_date}T00:00:00Z`))}` : "Next due date not set"}</p></div>
+                  <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto"><p className="mr-1 font-semibold tabular-nums">{peso.format(item.amount)}</p>{item.is_active && <button type="button" onClick={() => void postAssessment(item)} disabled={postingId !== null || isSaving} className="rounded-lg bg-orange-600 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50">{postingId === item.id ? "Posting…" : "Post this period"}</button>}<button type="button" onClick={() => startEdit(item)} disabled={postingId !== null || isSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">Edit</button><button type="button" onClick={() => void setScheduleArchived(item, item.is_active)} disabled={postingId !== null || isSaving} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">{item.is_active ? <Archive size={14} /> : <RotateCcw size={14} />}{item.is_active ? "Archive" : "Restore"}</button><button type="button" onClick={() => void deleteSchedule(item)} disabled={postingId !== null || isSaving} title={item.title.trim().toLowerCase() === "monthly association fee" ? "The shared monthly fee can only be archived." : "Delete if no ledger entries have been posted."} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={14} />Delete</button></div>
                 </article>
               )) : <p className="px-5 py-10 text-center text-sm text-slate-500">No assessment schedules yet.</p>}
             </div>
