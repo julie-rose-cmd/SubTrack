@@ -1,8 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FileText, Home, LogOut, ShieldCheck } from "lucide-react";
+import { FileText, Home, LogOut, Menu, ShieldCheck, X } from "lucide-react";
 import { useHomeownerAccount } from "./homeowner-account-provider";
 
 const navigationItems = [
@@ -18,6 +19,7 @@ export default function HomeownerSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { homeowner, loading } = useHomeownerAccount();
+  const [isOpen, setIsOpen] = useState(false);
   const name = homeowner?.name ?? (loading ? "Loading account…" : "Homeowner");
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "H";
 
@@ -32,7 +34,20 @@ export default function HomeownerSidebar() {
   }
 
   return (
-    <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col justify-between bg-[#2d2d2d] text-[#f9f9f9]">
+    <>
+      <div className="sticky top-0 z-40 flex h-16 items-center justify-between bg-[#2d2d2d] px-4 text-[#f9f9f9] lg:hidden">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded bg-[#ff8c00]"><span className="text-base font-bold text-[#2d2d2d]">S</span></div>
+          <div><div className="text-sm font-bold">SineGANG</div><div className="text-[10px] text-gray-400">HOMEOWNER PORTAL</div></div>
+        </div>
+        <button type="button" aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={isOpen} aria-controls="homeowner-sidebar" onClick={() => setIsOpen((open) => !open)} className="rounded-lg p-2 hover:bg-[#3d3d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff8c00]">
+          {isOpen ? <X size={21} /> : <Menu size={21} />}
+        </button>
+      </div>
+
+      {isOpen && <button type="button" aria-label="Close navigation menu" onClick={() => setIsOpen(false)} className="fixed inset-0 z-40 bg-black/50 lg:hidden" />}
+
+      <aside id="homeowner-sidebar" className={`${isOpen ? "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw]" : "hidden lg:sticky lg:top-0 lg:flex lg:w-64"} h-screen shrink-0 flex-col justify-between overflow-y-auto bg-[#2d2d2d] text-[#f9f9f9]`}>
       <div>
         <div className="flex items-center gap-3 p-6">
           <div className="flex h-8 w-8 items-center justify-center rounded bg-[#ff8c00]">
@@ -59,6 +74,7 @@ export default function HomeownerSidebar() {
               <Link
                 key={href}
                 href={href}
+                onClick={() => setIsOpen(false)}
                 aria-current={isActive ? "page" : undefined}
                 className={`flex items-center gap-3 rounded-lg border-l-4 px-4 py-3 text-base transition-colors ${
                   isActive
@@ -100,7 +116,8 @@ export default function HomeownerSidebar() {
           <span className="transition-colors group-hover:text-white">Sign out</span>
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 

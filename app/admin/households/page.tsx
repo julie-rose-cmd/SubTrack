@@ -178,15 +178,15 @@ export default function HouseholdDirectory() {
     router.push('/admin/households/setup');
   };
 return (
-    <div className="min-h-screen bg-[#f9f9f9] flex font-[Arial]">
+    <div className="min-h-screen min-w-0 overflow-x-hidden bg-[#f9f9f9] font-[Arial]">
       
       
 
       {/* MAIN CONTENT */}
-      <div className="flex-1 text-[#2d2d2d] overflow-y-auto min-w-0">
+      <div className="min-w-0 text-[#2d2d2d]">
         
         {/* Topbar */}
-        <div className="flex justify-between items-center px-8 py-4 border-b border-gray-200 bg-white">
+        <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-4 border-b border-gray-200 bg-white sm:px-6 lg:px-8">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-gray-500">SineGANG</span>
             <ChevronRight size={14} className="text-gray-400" />
@@ -200,18 +200,18 @@ return (
           </div>
         </div>
 
-        <div className="p-8 max-w-[1400px] mx-auto">
+        <div className="mx-auto max-w-[1400px] p-4 sm:p-6 lg:p-8">
           {/* Header */}
-          <div className="flex justify-between items-end mb-6">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <div className="text-sm text-gray-500 uppercase mb-1">COMMUNITY OPERATIONS</div>
-              <h1 className="text-2xl font-bold mb-2">Household directory</h1>
-              <p className="text-base text-gray-600">Manage database-backed household records and registered residents.</p>
+              <h1 className="mb-2 text-2xl font-bold">Household directory</h1>
+              <p className="text-sm text-gray-600 sm:text-base">Manage database-backed household records and registered residents.</p>
             </div>
             <button 
               onClick={handleNavigateToSetup}
               type="button" 
-              className="flex items-center gap-2 bg-[#ff8c00] text-white px-4 py-2 rounded-lg text-base font-bold shadow-sm hover:bg-orange-600 transition-colors cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-[#ff8c00] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-600 sm:text-base"
             >
               <Plus size={18} /> Create household
             </button>
@@ -223,7 +223,7 @@ return (
             </div>
           )}
 
-          <div className="flex justify-between items-center text-sm text-gray-500 mb-8">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500 sm:mb-8">
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 rounded-full bg-[#ff8c00]"></div>
               Database records
@@ -232,7 +232,7 @@ return (
           </div>
 
           {/* Filters */}
-          <div className="flex items-end gap-4 mb-6">
+          <div className="mb-6 grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(180px,auto)_auto]">
             <div className="flex-1">
               <div className="text-sm font-bold mb-2">Search households</div>
               <div className="relative">
@@ -249,7 +249,7 @@ return (
                 <Search size={16} className="absolute right-3 top-2.5 text-gray-400" />
               </div>
             </div>
-            <div className="w-64">
+            <div className="min-w-0 sm:w-48 lg:w-64">
               <div className="text-sm font-bold mb-2">Account status</div>
               <div className="relative">
                 <select 
@@ -269,14 +269,14 @@ return (
             </div>
             <button 
               onClick={handleClearFilters}
-              className="px-4 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-bold hover:bg-gray-200 transition-colors cursor-pointer"
+              className="justify-self-start rounded-lg bg-gray-100 px-4 py-2 text-sm font-bold text-gray-600 transition-colors hover:bg-gray-200 sm:justify-self-auto"
             >
               Clear filters
             </button>
           </div>
 
           {/* Main Layout Grid */}
-          <div className="flex gap-6 items-start">
+          <div className="flex min-w-0 flex-col items-stretch gap-6 xl:flex-row xl:items-start">
             
             {/* Table Section */}
             <div className="flex-1 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden min-w-0">
@@ -285,8 +285,8 @@ return (
                 <div className="text-sm font-bold">{filteredHouseholds.length} records</div>
               </div>
 
-              <div className="max-h-[320px] overflow-y-auto border-b border-gray-200 relative">
-                <table className="w-full text-sm text-left whitespace-nowrap">
+              <div className="relative max-h-[320px] overflow-auto border-b border-gray-200">
+                <table className="w-full min-w-[760px] text-left text-sm whitespace-nowrap">
                   <thead className="bg-white text-gray-600 font-bold sticky top-0 z-10 shadow-[0_1px_0_0_#e5e7eb]">
                     <tr>
                       <th className="px-6 py-4">Unit</th>
@@ -324,13 +324,13 @@ return (
                 </table>
               </div>
 
-              <div className="p-6 bg-gray-50 text-sm text-gray-500 flex justify-between items-center">
+              <div className="flex flex-col justify-between gap-5 bg-gray-50 p-4 text-sm text-gray-500 sm:flex-row sm:items-center sm:p-6">
                 <div>
                   <div className="mb-4 text-[#2d2d2d]">
                     Showing {paginatedHouseholds.length} of {filteredHouseholds.length} households · Total outstanding ₱{totalOutstanding.toFixed(2)}
                   </div>
                   
-                  <div className="flex items-center gap-6">
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                     <button 
                       onClick={() => selectedId && handleNavigateToSetup()}
                       disabled={!selectedId}
@@ -357,7 +357,7 @@ return (
 
                 {/* Updated Pagination Controls */}
                 {totalPages > 1 && (
-                  <div className="flex items-center gap-1 text-[#2d2d2d] text-base font-bold">
+                  <div className="flex items-center gap-1 self-end text-base font-bold text-[#2d2d2d] sm:self-auto">
                     <button 
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                       disabled={currentPage === 1}
@@ -398,7 +398,7 @@ return (
 
             {/* Edit Sidebar Panel */}
             {isEditing && editForm && (
-              <div className="w-[320px] bg-white rounded-xl border border-gray-200 shadow-sm p-6 shrink-0 transition-all">
+              <div className="w-full shrink-0 rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all sm:p-6 xl:w-[320px]">
                 <div className="flex justify-between items-center mb-6">
                   <h2 className="text-base font-bold">Edit household</h2>
                   <div className="flex items-center gap-4 text-sm text-gray-500">
