@@ -191,10 +191,10 @@ export default function HomeownerOverviewPage() {
                 tabIndex={0}
                 role="region"
                 aria-label="Recent account activity table"
-                className="mt-4 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-orange-500"
+                className="mt-4 max-h-80 overflow-auto overscroll-contain rounded-lg focus-visible:outline-2 focus-visible:outline-orange-500 print:max-h-none print:overflow-visible"
               >
                 <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-                  <thead className="bg-neutral-100 text-xs text-neutral-700">
+                  <thead className="sticky top-0 z-10 bg-neutral-100 text-xs text-neutral-700 print:static">
                     <tr>
                       <th
                         scope="col"

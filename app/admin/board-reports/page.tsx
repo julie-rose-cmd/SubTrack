@@ -58,16 +58,16 @@ export default function BoardReportsPage() {
   useEffect(() => { void loadSummary(); }, [loadSummary]);
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:px-9">
+    <main id="board-report-print-area" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 print:min-h-0 print:bg-white print:p-0 sm:px-6 lg:px-9">
       <div className="mx-auto max-w-7xl space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <button type="button" onClick={() => router.push("/admin/overview")} className="mb-4 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900"><ArrowLeft size={15} /> Overview</button>
+            <button type="button" onClick={() => router.push("/admin/overview")} className="print-hidden mb-4 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900"><ArrowLeft size={15} /> Overview</button>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-700">Administrator / Reports</p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight">Community financial summary</h1>
             <p className="mt-2 text-sm text-slate-500">Household balances are recalculated from posted charges, payments, and adjustments.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="print-hidden flex gap-2">
             <button type="button" onClick={() => void loadSummary()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold"><RefreshCw size={15} /> Refresh</button>
             <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white"><Download size={15} /> Export / print</button>
           </div>
@@ -84,7 +84,7 @@ export default function BoardReportsPage() {
           ].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">{label}</p><p className="mt-3 text-2xl font-semibold tabular-nums">{value}</p></div>)}
         </section>
 
-        <section className="grid gap-5 lg:grid-cols-2">
+        <section className="grid items-start gap-5 lg:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="font-semibold">Parking capacity</h2>
             <p className="mt-1 text-sm text-slate-500">Spaces entered in the database inventory.</p>
@@ -97,8 +97,8 @@ export default function BoardReportsPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="font-semibold">Payment history</h2>
             <p className="mt-1 text-sm text-slate-500">Recent payments posted to household ledgers.</p>
-            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Household / resident</th><th className="px-4 py-3">Transaction</th><th className="px-4 py-3">Receipt</th><th className="px-4 py-3 text-right">Amount</th></tr></thead>
+            <div tabIndex={0} role="region" aria-label="Payment history" className="mt-4 max-h-80 overflow-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-orange-500 print:max-h-none print:overflow-visible"><table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase text-slate-500 print:static"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Household / resident</th><th className="px-4 py-3">Transaction</th><th className="px-4 py-3">Receipt</th><th className="px-4 py-3 text-right">Amount</th></tr></thead>
               <tbody className="divide-y divide-slate-100">{summary.recentPayments.map((payment) => <tr key={payment.id}><td className="px-4 py-3 text-xs">{new Intl.DateTimeFormat("en-PH", { dateStyle: "medium" }).format(new Date(payment.createdAt))}</td><td className="px-4 py-3">{payment.unit} · {payment.residentName}</td><td className="px-4 py-3 text-xs">{payment.description}</td><td className="px-4 py-3 text-xs">{payment.receiptNumber ? <Link href={`/receipts/${payment.id}?source=admin`} className="font-medium text-orange-700 underline">{payment.receiptNumber} · View</Link> : "—"}</td><td className="px-4 py-3 text-right font-medium tabular-nums">{peso.format(payment.amount)}</td></tr>)}{!isLoading && !error && summary.recentPayments.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-500">No payments have been posted yet.</td></tr>}</tbody>
             </table></div>
           </div>

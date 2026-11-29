@@ -16,7 +16,6 @@ export default function HomeownerStatementOfAccountPage() {
 
   return (
     <main id="soa-print-area" className="min-w-0 flex-1 bg-[#F7F7F7] px-4 py-6 text-neutral-800 sm:px-6 lg:px-8 print:bg-white print:p-0">
-      <style jsx global>{`@media print { body * { visibility: hidden; } #soa-print-area, #soa-print-area * { visibility: visible; } #soa-print-area { position: absolute; inset: 0 auto auto 0; width: 100%; background: white; } @page { size: A4; margin: 14mm; } }`}</style>
       <div className="mx-auto w-full max-w-5xl space-y-5">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -49,9 +48,9 @@ export default function HomeownerStatementOfAccountPage() {
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 text-orange-700"><FileText size={19} /></span>
             <div><h2 className="text-sm font-semibold">Posted transactions</h2><p className="mt-1 text-xs text-neutral-500">Only persisted ledger entries appear here.</p></div>
           </div>
-          <div className="mt-5 overflow-x-auto rounded-lg border border-neutral-100">
+          <div tabIndex={0} role="region" aria-label="Posted transactions" className="mt-5 max-h-96 overflow-auto overscroll-contain rounded-lg border border-neutral-100 focus-visible:outline-2 focus-visible:outline-orange-500 print:max-h-none print:overflow-visible">
             <table className="w-full min-w-[650px] text-left text-sm">
-              <thead className="bg-neutral-100 text-xs text-neutral-700"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Description</th><th className="px-4 py-3">Payment status</th><th className="px-4 py-3">Receipt</th><th className="px-4 py-3 text-right">Debit</th><th className="px-4 py-3 text-right">Credit</th></tr></thead>
+              <thead className="sticky top-0 z-10 bg-neutral-100 text-xs text-neutral-700 print:static"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Description</th><th className="px-4 py-3">Payment status</th><th className="px-4 py-3">Receipt</th><th className="px-4 py-3 text-right">Debit</th><th className="px-4 py-3 text-right">Credit</th></tr></thead>
               <tbody>{transactions.length ? transactions.map((entry) => <tr key={entry.id} className="border-t border-neutral-100"><td className="px-4 py-3 text-xs">{new Intl.DateTimeFormat("en-PH", { dateStyle: "medium" }).format(new Date(entry.createdAt))}</td><td className="px-4 py-3 text-xs">{entry.description}{entry.period ? ` · ${entry.period}` : ""}</td><td className="px-4 py-3 text-xs"><span className={`rounded-full px-2 py-1 text-[10px] font-medium ${entry.paymentStatus === "Paid" ? "bg-emerald-50 text-emerald-800" : entry.paymentStatus === "Partially paid" ? "bg-amber-50 text-amber-800" : entry.paymentStatus === "Unpaid" ? "bg-rose-50 text-rose-800" : "bg-neutral-100 text-neutral-700"}`}>{entry.paymentStatus}</span></td><td className="px-4 py-3 text-xs">{entry.receiptNumber ? <Link href={`/receipts/${entry.id}`} className="font-medium text-orange-700 underline">{entry.receiptNumber} · View</Link> : "—"}</td><td className="px-4 py-3 text-right text-xs tabular-nums">{entry.entryType === "Charge" ? peso.format(entry.amount) : "—"}</td><td className="px-4 py-3 text-right text-xs tabular-nums">{entry.entryType === "Payment" || entry.entryType === "Adjustment" ? peso.format(entry.amount) : "—"}</td></tr>) : <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-neutral-500">No posted account transactions yet.</td></tr>}</tbody>
             </table>
           </div>

@@ -7,6 +7,19 @@ body {
 }
 
 @media print {
+  .dashboard-shell {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  .dashboard-scroll-area {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
   body {
     background: #fff !important;
   }
@@ -19,5 +32,29 @@ body {
     max-width: 100% !important;
     border: 0 !important;
     box-shadow: none !important;
+  }
+
+  #soa-print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    background: #fff !important;
+  }
+
+  #board-report-print-area {
+    width: 100%;
+    max-width: none !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+
+  #board-report-print-area section {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  @page {
+    size: A4;
+    margin: 14mm;
   }
 }

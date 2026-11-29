@@ -35,7 +35,7 @@ export default function HomeownerSidebar() {
 
   return (
     <>
-      <div className="sticky top-0 z-40 flex h-16 items-center justify-between bg-[#2d2d2d] px-4 text-[#f9f9f9] lg:hidden">
+      <div className="print-hidden sticky top-0 z-40 flex h-16 items-center justify-between bg-[#2d2d2d] px-4 text-[#f9f9f9] lg:hidden">
         <div className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded bg-[#ff8c00]"><span className="text-base font-bold text-[#2d2d2d]">S</span></div>
           <div><div className="text-sm font-bold">SineGANG</div><div className="text-[10px] text-gray-400">HOMEOWNER PORTAL</div></div>
@@ -45,9 +45,9 @@ export default function HomeownerSidebar() {
         </button>
       </div>
 
-      {isOpen && <button type="button" aria-label="Close navigation menu" onClick={() => setIsOpen(false)} className="fixed inset-0 z-40 bg-black/50 lg:hidden" />}
+      {isOpen && <button type="button" aria-label="Close navigation menu" onClick={() => setIsOpen(false)} className="print-hidden fixed inset-0 z-40 bg-black/50 lg:hidden" />}
 
-      <aside id="homeowner-sidebar" className={`${isOpen ? "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw]" : "hidden lg:sticky lg:top-0 lg:flex lg:w-64"} h-screen shrink-0 flex-col justify-between overflow-y-auto bg-[#2d2d2d] text-[#f9f9f9]`}>
+      <aside id="homeowner-sidebar" className={`print-hidden ${isOpen ? "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw]" : "hidden lg:sticky lg:top-0 lg:flex lg:w-64"} h-screen shrink-0 flex-col justify-between overflow-y-auto bg-[#2d2d2d] text-[#f9f9f9]`}>
       <div>
         <div className="flex items-center gap-3 p-6">
           <div className="flex h-8 w-8 items-center justify-center rounded bg-[#ff8c00]">

@@ -12,9 +12,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   if (!isAdminUser(user)) redirect("/homeowner/overview");
 
   return (
-    <div className="min-h-screen bg-[#f9f9f9] lg:flex">
+    <div className="dashboard-shell flex h-dvh flex-col overflow-hidden bg-[#f9f9f9] lg:flex-row">
       <AdministratorSidebar />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="dashboard-scroll-area min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
     </div>
   );
 }

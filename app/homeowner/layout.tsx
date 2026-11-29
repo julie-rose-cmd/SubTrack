@@ -14,9 +14,9 @@ export default async function HomeownerLayout({ children }: { children: ReactNod
 
   return (
     <HomeownerAccountProvider>
-      <div className="min-h-screen bg-[#f7f7f7] lg:flex">
+      <div className="dashboard-shell flex h-dvh flex-col overflow-hidden bg-[#f7f7f7] lg:flex-row">
         <HomeownerSidebar />
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="dashboard-scroll-area min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </HomeownerAccountProvider>
   );
