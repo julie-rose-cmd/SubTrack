@@ -9,7 +9,7 @@ export async function GET() {
   try {
     const supabase = createSupabaseAdminClient();
     const [{ data: slots, error: slotsError }, { data: households, error: householdsError }, { data: requests, error: requestsError }, { data: releaseRequests, error: releaseRequestsError }, { data: settings, error: settingsError }] = await Promise.all([
-      supabase.from("parking_slots").select("id, slot_code, household_id, updated_at, is_active").eq("is_active", true).order("slot_code"),
+      supabase.from("parking_slots").select("id, slot_code, household_id, updated_at, is_active").order("slot_code"),
       supabase.from("households").select("id, unit, resident_name, email, balance, status, parking_slot").order("unit"),
       supabase.from("parking_requests").select("id,household_id,quantity,monthly_rate,total_monthly,status,created_at,households(unit,resident_name)").order("created_at", { ascending: false }),
       supabase.from("parking_release_requests").select("id,household_id,parking_slot_id,status,created_at,parking_slots(slot_code),households(unit,resident_name)").order("created_at", { ascending: false }),
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
 
   try {
     const supabase = createSupabaseAdminClient();
-    const { data, error } = await supabase.from("parking_slots").insert({ slot_code: slotCode }).select("id, slot_code, household_id, updated_at").single();
+    const { data, error } = await supabase.from("parking_slots").insert({ slot_code: slotCode }).select("id, slot_code, household_id, updated_at, is_active").single();
     if (error) {
       const duplicate = error.code === "23505";
       return NextResponse.json({ error: duplicate ? "That parking slot already exists." : "Could not add the parking slot." }, { status: duplicate ? 409 : 500 });
@@ -116,7 +116,7 @@ export async function PATCH(request: Request) {
   const authorization = await requireAdmin();
   if (!authorization.ok) return authorization.response;
 
-  let body: { slotCode?: unknown; householdId?: unknown; parkingSlotMonthlyFee?: unknown; parkingRequestId?: unknown; releaseRequestId?: unknown; approve?: unknown };
+  let body: { revokeSlotId?: unknown; slotId?: unknown; newSlotCode?: unknown; isActive?: unknown; slotCode?: unknown; householdId?: unknown; parkingSlotMonthlyFee?: unknown; parkingRequestId?: unknown; releaseRequestId?: unknown; approve?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -128,6 +128,77 @@ export async function PATCH(request: Request) {
 
   try {
     const supabase = createSupabaseAdminClient();
+    if (typeof body.revokeSlotId === "string") {
+      const { data, error } = await supabase.rpc("admin_revoke_parking_assignment", { p_slot_id: body.revokeSlotId });
+      if (error) return NextResponse.json({ error: error.message || "Could not revoke this parking assignment." }, { status: 409 });
+      return NextResponse.json({ success: true, ...data });
+    }
+
+    if (typeof body.slotId === "string" && typeof body.newSlotCode === "string") {
+      const newSlotCode = body.newSlotCode.trim().toUpperCase();
+      if (!/^P-\d{2,4}$/.test(newSlotCode)) {
+        return NextResponse.json({ error: "Enter a slot such as P-07." }, { status: 400 });
+      }
+      const { data: current, error: currentError } = await supabase
+        .from("parking_slots")
+        .select("id,slot_code,household_id,is_active")
+        .eq("id", body.slotId)
+        .single();
+      if (currentError) throw currentError;
+      if (current.slot_code === newSlotCode) return NextResponse.json({ slot: current });
+
+      const { data: updated, error: updateError } = await supabase
+        .from("parking_slots")
+        .update({ slot_code: newSlotCode, updated_at: new Date().toISOString() })
+        .eq("id", body.slotId)
+        .select("id,slot_code,household_id,updated_at,is_active")
+        .single();
+      if (updateError) {
+        const duplicate = updateError.code === "23505";
+        return NextResponse.json({ error: duplicate ? "That parking slot code already exists." : "Could not update the parking slot." }, { status: duplicate ? 409 : 500 });
+      }
+
+      if (current.household_id) {
+        const { error: householdError } = await supabase
+          .from("households")
+          .update({ parking_slot: newSlotCode })
+          .eq("id", current.household_id)
+          .eq("parking_slot", current.slot_code);
+        if (householdError) {
+          await supabase.from("parking_slots").update({ slot_code: current.slot_code, updated_at: new Date().toISOString() }).eq("id", body.slotId);
+          throw householdError;
+        }
+      }
+      return NextResponse.json({ slot: updated });
+    }
+
+    if (typeof body.slotId === "string" && typeof body.isActive === "boolean") {
+      if (body.isActive) {
+        const { data, error } = await supabase
+          .from("parking_slots")
+          .update({ is_active: true, updated_at: new Date().toISOString() })
+          .eq("id", body.slotId)
+          .select("id,slot_code,household_id,updated_at,is_active")
+          .single();
+        if (error) throw error;
+        return NextResponse.json({ slot: data });
+      }
+
+      const { data, error } = await supabase
+        .from("parking_slots")
+        .update({ is_active: false, updated_at: new Date().toISOString() })
+        .eq("id", body.slotId)
+        .eq("is_active", true)
+        .is("household_id", null)
+        .select("id,slot_code,household_id,updated_at,is_active")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        return NextResponse.json({ error: "Unassign this parking slot before making it unavailable, or refresh the inventory." }, { status: 409 });
+      }
+      return NextResponse.json({ slot: data });
+    }
+
     if (typeof body.parkingSlotMonthlyFee === "number") {
       if (!Number.isFinite(body.parkingSlotMonthlyFee) || body.parkingSlotMonthlyFee < 0 || body.parkingSlotMonthlyFee > 1_000_000) {
         return NextResponse.json({ error: "Enter a valid monthly rate per parking slot." }, { status: 400 });
